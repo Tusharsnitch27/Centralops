@@ -21,6 +21,7 @@ export { sumAll as sumSites } from "./overviewMath.ts";
 /** Bearer-token check for the plan endpoint: constant-time; unset secret or different length → false. */
 export function planAuth(header: string | null, secret: string | undefined): boolean {
   if (!header || !secret) return false;
+  if (!/^Bearer\s/i.test(header)) return false;
   const a = Buffer.from(header.replace(/^Bearer\s+/i, ""));
   const b = Buffer.from(secret);
   return a.length === b.length && timingSafeEqual(a, b);

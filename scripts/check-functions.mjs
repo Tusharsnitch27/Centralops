@@ -453,5 +453,6 @@ console.log("functions rulebook scenario OK");
   assert.equal(planAuth("Bearer abc", undefined), false);
   assert.equal(planAuth("Bearer abd", "abc"), false);
   assert.equal(planAuth("Bearer abcd", "abc"), false);               // different length
+  assert.equal(planAuth("abc", "abc"), false);                       // no Bearer prefix
   console.log("plan auth OK");
 }
