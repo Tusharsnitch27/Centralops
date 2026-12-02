@@ -43,11 +43,11 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
         <Tile label="Items handled" value={n0(w.total.txn)} foot={partial(w.total) ? `${w.total.days} of ${w.total.of} days covered` : "put away, dispatched and moved"}
           tone={partial(w.total) ? "warn" : undefined} hint="Items handled across every warehouse activity: pieces put away (inward, returns), items dispatched, pieces moved in inventory audits. An item is counted at each activity it passes through (put away, later dispatched)." />
         <Tile label="Payroll per head" value={w.total.salary == null ? "—" : inr(w.total.salary)} foot={`a month · ${basisFoot(w.total.basis)}`}
-          hint="Manpower cost (excl. OT) ÷ heads on roll; heads on roll = head-days present ÷ 23 working days. Booked payroll where the Cost Master has it, else the salary master." />
+          hint="Manpower cost ÷ heads on roll; heads on roll = head-days present ÷ 23 working days. Payroll from the WH payroll sheet (Quess + Keka, before GST) where it has the month, else the salary master." />
         <Tile label="Cost per item handled" value={rs(w.total.perTxn)} foot={`${span} · ${basisFoot(w.total.basis)}`}
           hint="Manpower cost ÷ items handled over the same covered days (attendance and the items feed both in)." />
         <Tile label="Manpower cost" value={inr(w.total.cost)} foot={`${w.total.days} covered days · ${basisFoot(w.total.basis)}`}
-          hint="Booked payroll (Monthly Manpower Cost + OT) for Aug–Oct where booked; other months the salary calculation (head-days × salary master ÷ 23, no OT). Covered days only." />
+          hint="Payroll Apr–Oct from the WH payroll sheet (Quess + Keka, before GST); other months the salary calculation (head-days × salary master ÷ 23, no OT). Covered days only." />
       </div>
 
       <div className="card mb-3 px-4 py-3">
@@ -126,7 +126,7 @@ function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>
 /** Month on month, warehouse total: the month-to-date month and partial coverage marked; ratios from summed figures over covered days. */
 function MonthTable({ d }: { d: OverviewData }) {
   return (
-    <Section open title="Month on month" sub="Warehouse total over each month's covered days. Booked payroll Aug–Oct; other months the salary calculation (*).">
+    <Section open title="Month on month" sub="Warehouse total over each month's covered days. Payroll Apr–Oct from the WH payroll sheet (Quess + Keka, before GST); other months the salary calculation (*).">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[760px]">
           <thead><tr><th>Month</th><th className="text-right">Heads a day</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th><th className="text-right">Manpower cost</th>
@@ -159,7 +159,7 @@ function Definitions({ d }: { d: OverviewData }) {
         <dt className="font-medium">Heads a day</dt><dd className="text-ink-3">People present per day from attendance (day × site × department), every department once; a month is the average over its days with attendance. B2C Forward is split between Shopify and Marketplace by AOP › Processing's channel weights; B2B Forward between Retail and Marketplace by each month's workload.</dd>
         <dt className="font-medium">Items handled</dt><dd className="text-ink-3">The transaction: pieces put away (putaway completed quantity — inward and both returns; the inward team, unloaders included, over the pieces they bring in, never per box), items dispatched (forward), pieces moved in inventory audits (support). The total adds every activity, so an item is counted again at each step it passes through.</dd>
         <dt className="font-medium">Packages / putaway lines</dt><dd className="text-ink-3">The secondary count: UC shipping packages dispatched (a store or marketplace consignment is one) and putaway lines (one SKU into one bin).</dd>
-        <dt className="font-medium">Manpower cost</dt><dd className="text-ink-3">Booked payroll (Monthly Manpower Cost + Monthly OT, Cost Master → AOP) where booked; else the salary calculation (head-days present × salary master ÷ 23, no OT), marked *. Spread over the month's head-days: a row's cost is its head-days at that rate, over its covered days.</dd>
+        <dt className="font-medium">Manpower cost</dt><dd className="text-ink-3">Payroll from the WH payroll sheet (Quess subtotal + Keka payout, before GST) for the months it has; else the Cost Master's Monthly Manpower Cost + OT where booked; else the salary calculation (head-days present × salary master ÷ 23, no OT), marked *. Spread over the month's head-days: a row's cost is its head-days at that rate, over its covered days.</dd>
         <dt className="font-medium">₹ per item</dt><dd className="text-ink-3">Manpower cost ÷ items handled over the same covered days (attendance and the items feed both in); days without either are left out of both.</dd>
         <dt className="font-medium">Payroll per head</dt><dd className="text-ink-3">Manpower cost excluding OT ÷ heads on roll (head-days present ÷ 23 working days), a month.</dd>
       </dl>

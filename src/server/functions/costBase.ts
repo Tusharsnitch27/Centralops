@@ -7,6 +7,7 @@ import { unitsPerHead } from "./math";
 import { memo } from "./sources";
 import { dayCells, eventTotal, workloadShare, type Cell, type HeadRow, type Site, type StageRow } from "./overviewMath";
 import type { FnKey } from "./types";
+import { payrollOf } from "./payroll";
 
 const MP_LINES = ["Monthly Manpower Cost", "Monthly OT"];
 export const WD = 23; // working days per head per month (Processing's norm): heads on roll = head-days present ÷ 23
@@ -16,7 +17,7 @@ export type Key = FnKey | "support" | "total";
 export type MonthCost = { basis: "booked" | "calculated" | null; cost: number | null; ot: number | null; mp: number | null; headDays: number | null; rate: number | null };
 
 /**
- * The one manpower cost structure (Overview and every function page, Malhar M, 26 Nov 2026). Heads = attendance present per site × day ×
+ * The one manpower cost structure (Overview and every function page, Malhar M, 26 Nov 2026; payroll from the sheet in payroll.ts, else the Cost Master). Heads = attendance present per site × day ×
  * department (mp_daily), split to functions by dayCells (B2C Forward by AOP's channel weights, B2B Forward by each month's workload). ₹ per
  * head-day present for a site-month = booked payroll (Cost Master → AOP "Monthly Manpower Cost" + "Monthly OT") ÷ the month's head-days, else
  * the salary calculation (salary master ÷ 23, no OT). A function's cost = its head-days × that rate, so functions + support add to the total.
@@ -47,7 +48,9 @@ export async function costBase(sites: Site[], from: string, to: string, months: 
   const salaryOf = (s: Site, m: string) => rates.filter((r) => r.site === s && r.from <= addDays(addMonths(m, 1), -1)).at(-1)?.salary ?? LEGACY_SALARY;
   const monthCost = new Map<string, MonthCost>();
   for (const s of sites) for (const m of months) {
-    const hd = monthHeads.find((x) => x.site === s && x.month === m)?.hd ?? null, mp = book(s, m, "Monthly Manpower Cost"), ot = book(s, m, "Monthly OT");
+    // the payroll sheet (pre-tax Quess + Keka) first — the whole payout, so no OT on top; else the AOP Cost Master's manpower + OT
+    const sheet = payrollOf(s, m), hd = monthHeads.find((x) => x.site === s && x.month === m)?.hd ?? null;
+    const mp = sheet ?? book(s, m, "Monthly Manpower Cost"), ot = sheet != null ? null : book(s, m, "Monthly OT");
     if (mp != null && hd) monthCost.set(`${s}|${m}`, { basis: "booked", cost: mp + (ot ?? 0), ot, mp, headDays: hd, rate: (mp + (ot ?? 0)) / hd });
     else if (hd) { const r = salaryOf(s, m) / WD; monthCost.set(`${s}|${m}`, { basis: "calculated", cost: hd * r, ot: null, mp: hd * r, headDays: hd, rate: r }); }
     else monthCost.set(`${s}|${m}`, { basis: null, cost: null, ot: null, mp: null, headDays: null, rate: null });
