@@ -51,7 +51,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
 
   return (
     <div className="animate-fade-in">
-      <FunctionsHeader active="overview" q={q} title="Cost Control"
+      <FunctionsHeader active="overview" q={dq} title="Cost Control"
         subtitle={`Heads present, items handled and what they cost, ${mode === "day" ? `last 30 days to ${fmtDate(view.to)}` : `financial year to ${fmtDate(view.to)}`}.`} />
 
       <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -69,7 +69,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
 
       {dodData && (
         <div className="mb-3">
-          <Section open title="Day on day" sub="Heads and cost per function each day against the ideal. A dot on the day marks heads deployed between departments.">
+          <Section open title="Day on day" sub="Tint: amber up to 15 % over ideal, red above.">
             <DayOnDay d={dodData} q={dq} mode={dod} plan={plan} />
           </Section>
         </div>

@@ -13,7 +13,7 @@ import { crewOf } from "./teams";
 import { crossZone, rulebookScenario } from "./retail";
 import { adhocRows, dailyRows, FN, hasRetailReturnDb, inwardEvenMonths, inwardFallbackDays, lastOrderDay, memo, pmonth, sharedTeam, SITES, slaDaily } from "./sources";
 import { asRunTiers, pointers, prepackRoi, type Tier } from "./slaMath";
-import { costBase } from "./costBase";
+import { costBase, WD } from "./costBase";
 import { sumAll, type Site } from "./overviewMath";
 const activeIpps = memo(activeIppsRaw);
 import type { DayRow, FnKey, FnMode, FnSite, FunctionView, GapPart, Point } from "./types";
@@ -134,7 +134,8 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode): Promi
   const points = pointsOf(mode, rows, n, from, to);
   if (mode === "month") for (const p of points) {
     const m = mk(p.key), per = sites.map((s) => {
-      const h = avgDayHeads(sumN(rawRows.filter((r) => r.site === s && mk(r.day) === m).map((r) => r.projected)), daysIn(`${m}-01`), n.uph[`${s}|${m}`] ?? null), rate = cb.monthCost.get(`${s}|${m}-01`)?.rate ?? null;
+      const dim = daysIn(`${m}-01`), base = avgDayHeads(sumN(rawRows.filter((r) => r.site === s && mk(r.day) === m).map((r) => r.projected)), dim, n.uph[`${s}|${m}`] ?? null),
+        h = base == null ? null : base + (n.crew[s] ?? 0) * WD / dim, rate = cb.monthCost.get(`${s}|${m}-01`)?.rate ?? null;
       return { h, c: h == null || rate == null ? null : h * rate };
     });
     p.avgHeads = sumAll(per.map((x) => x.h)); p.avgCost = sumAll(per.map((x) => x.c));

@@ -34,7 +34,7 @@ async function idealHeadsBy(sites: Site[], from: string, to: string, months: str
   return out;
 }
 
-/** Actual vs ideal heads and ₹ per function per day. ₹ = heads × the site-month rate (costBase), only on covered days (the Overview's rule). */
+/** Actual vs ideal heads and ₹ per function per day. ₹ = heads × the site-month rate (costBase), ₹ per item only over covered days (the Overview's rule). */
 export async function dayOnDay(site: FnSite, from: string, to: string): Promise<DodData> {
   const sites = site === "Both" ? SITES : [site], months = monthsOf(from, to);
   const [cb, ideal, deploys] = await Promise.all([costBase(sites, from, to, months), idealHeadsBy(sites, from, to, months), deploymentsFor(sites, from, to)]);
@@ -44,14 +44,18 @@ export async function dayOnDay(site: FnSite, from: string, to: string): Promise<
     const cells = {} as Record<Key, DodCell>;
     for (const k of KEYS) {
       const per = sites.map((s) => {
-        const c = cb.at(s, d)[k], rate = cb.monthCost.get(`${s}|${cb.mOf(d)}`)?.rate ?? null, h = cb.costedHeads(k, s, d);
+        const c = cb.at(s, d)[k], rate = cb.monthCost.get(`${s}|${cb.mOf(d)}`)?.rate ?? null, h = cb.costedHeads(k, s, d); // h: covered-day rule, for ₹ per item only
         const ih = k === "support" || k === "total" ? null : ideal.get(`${k}|${s}|${d}`) ?? null;
-        return { heads: c.heads, txn: c.txn, cost: h == null || rate == null ? null : h * rate, idealHeads: ih, idealCost: ih == null || rate == null ? null : ih * rate };
+        return { heads: c.heads, txn: c.txn, cost: c.heads == null || rate == null ? null : c.heads * rate, covered: h == null || rate == null ? null : h * rate, idealHeads: ih, idealCost: ih == null || rate == null ? null : ih * rate };
       });
       const sum = (f: (p: (typeof per)[number]) => number | null) => sumSites(per.map(f));
       const cost = sum((p) => p.cost), txn = sum((p) => p.txn);
-      cells[k] = { heads: sum((p) => p.heads), idealHeads: sum((p) => p.idealHeads), cost, idealCost: sum((p) => p.idealCost), txn, perTxn: perTxn(cost, txn) };
+      cells[k] = { heads: sum((p) => p.heads), idealHeads: sum((p) => p.idealHeads), cost, idealCost: sum((p) => p.idealCost), txn, perTxn: perTxn(sum((p) => p.covered), txn) };
     }
+    // total ideal = the 7 functions' ideals + support as it was, only when every function's ideal is known
+    const t = cells.total, sup = cells.support;
+    t.idealHeads = sumAll([...FNS.map((f) => cells[f].idealHeads), sup.heads]);
+    t.idealCost = sumAll([...FNS.map((f) => cells[f].idealCost), sup.cost]);
     rows[d] = cells;
   }
   return { days, rows, deploys };
