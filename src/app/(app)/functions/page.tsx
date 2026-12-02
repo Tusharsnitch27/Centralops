@@ -197,6 +197,7 @@ function MonthTable({ d }: { d: OverviewData }) {
 function Definitions() {
   return (
     <ul className="list-disc space-y-1 px-4 py-3 pl-9 text-[12.5px] text-ink-2">
+      <li>Ideal: that day's items ÷ units per head (IPP), plus the minimum crew. Tint compares actual with it.</li>
       <li>Heads: people present per day from attendance, each department once. A month is the average over days with attendance.</li>
       <li>B2C Forward heads are split by AOP › Processing channel weights; B2B Forward by each month's workload (items dispatched ÷ units per head).</li>
       <li>Items handled: pieces put away, items dispatched, pieces moved in inventory audits. The total counts an item at every step.</li>

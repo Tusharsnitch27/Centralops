@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { n1 } from "@/components/aop/processing/bits";
+import { n0, n1 } from "@/components/aop/processing/bits";
 import { FN } from "@/server/functions/types";
 import type { DodCell, DodData } from "@/server/functions/dayOnDay";
 import type { Key } from "@/server/functions/costBase";
@@ -43,12 +43,12 @@ export function DayOnDay({ d, q, mode, plan }: { d: DodData; q: FnQuery & { site
               const dep = deploys(day);
               return (
                 <tr key={day}>
-                  <td className="sticky left-0 whitespace-nowrap bg-surface" title={dep.join("\n") || undefined}>{fmtDate(day)}{dep.length > 0 && <span className="ml-1 inline-block size-1.5 rounded-full bg-accent align-middle" />}</td>
+                  <td className="sticky left-0 whitespace-nowrap bg-surface" title={dep.join("\n") || undefined}>{fmtDate(day)}{dep.length > 0 && <span role="img" aria-label={`Deployments: ${dep.join(", ")}`} className="ml-1 inline-block size-1.5 rounded-full bg-accent align-middle" />}</td>
                   {COLS.map(({ k }) => {
-                    const c = d.rows[day]![k];
+                    const c = d.rows[day]![k], r = over(c, mode);
                     return (
-                      <td key={k} className={cn("text-right tabular", k === "total" && "font-medium", tint(over(c, mode)))}
-                        title={tip(c, mode)}>{show(c, mode)}</td>
+                      <td key={k} className={cn("text-right tabular", k === "total" && "font-medium", tint(r), r != null && r > 0.15 && "font-medium text-bad")}
+                        title={tip(c, mode) + (r != null && r > 0 ? ` · +${Math.round(100 * r)} % over ideal` : "")}>{show(c, mode)}</td>
                     );
                   })}
                 </tr>
@@ -59,7 +59,10 @@ export function DayOnDay({ d, q, mode, plan }: { d: DodData; q: FnQuery & { site
       </div>
       {plan && (
         <p className="mt-2 text-[12px] text-ink-3">
-          {fmtDate(plan.day)}: {plan.depts.map((x) => `${x.dept} ${n1(x.present)} present / ${n1(x.needed)} needed`).join(" · ")}
+          {fmtDate(plan.day)} · present / needed:{" "}
+          {plan.depts.map((x, i) => (
+            <span key={x.dept} className={x.present != null && x.needed != null && x.present < x.needed ? "text-bad" : undefined}>{i > 0 && " · "}{x.dept} {n0(x.present)} / {n1(x.needed)}</span>
+          ))}
         </p>
       )}
     </div>
