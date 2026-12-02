@@ -24,13 +24,16 @@ export type MonthCost = { basis: "booked" | "calculated" | null; cost: number | 
  */
 export async function costBase(sites: Site[], from: string, to: string, months: string[]) {
   const firstMonth = months[0]!;
+  // rates and the B2B split read whole months (to yesterday), whatever `to` is: a mid-month window costs a day as the Overview does
+  const yest = addDays(today(), -1), monthEnd = addDays(addMonths(monthStart(to), 1), -1);
+  const full = [to, monthEnd < yest ? monthEnd : yest].sort().at(-1)!;
   const [heads, stage, booked, prov, rates, monthHeads] = await Promise.all([
     q<HeadRow>(`select d.day::text as day, sm.warehouse as site, coalesce(fm.department, d.func) as dept, sum(d.heads)::float8 as heads
        from mp_daily d join mp_site_map sm on sm.site = d.site left join mp_func_map fm on fm.func = d.func
        where d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2, 3`, [from, to, sites]),
     q<StageRow>(`select day::text as day, site, stream, event, source, sum(qty)::float8 as qty from wcm_stage_output
        where day between $1 and $2 and site = any($3::text[]) and event = any($4::text[]) group by 1, 2, 3, 4, 5`,
-      [firstMonth, to, sites, ["shipments", "dispatched", "putaway_lines", "putaway", "audit_move", "ordered"]]), // ordered: UC items' daily row, B2B Marketplace's coverage
+      [firstMonth, full, sites, ["shipments", "dispatched", "putaway_lines", "putaway", "audit_move", "ordered"]]), // ordered: UC items' daily row, B2B Marketplace's coverage
     q<{ site: string; month: string; item: string; actual: number }>(
       `select case when s.name ilike '%north%' then 'North' else 'South' end as site, v.period::text as month, i.name as item, v.actual::float8 as actual
        from aop_items i join aop_sections s on s.id = i.section_id join aop_sections p on p.id = s.parent_id
@@ -39,9 +42,9 @@ export async function costBase(sites: Site[], from: string, to: string, months: 
     // South Oct 2026's manpower cell holds a provisional figure (seed.wcm_prov_2611: 288 heads × ₹21,983), not payroll: the salary calculation is used
     q<{ value: unknown }>(`select value from app_settings where key = 'seed.wcm_prov_2611'`),
     q<{ site: string; from: string; salary: number }>(`select site, effective_from::text as from, monthly_salary::float8 as salary from wcm_mp_rate order by effective_from`),
-    // whole months' head-days present (the rate's denominator), through `to`
+    // whole months' head-days present (the rate's denominator), to yesterday
     q<{ site: string; month: string; hd: number }>(`select sm.warehouse as site, to_char(d.day, 'YYYY-MM') || '-01' as month, sum(d.heads)::float8 as hd
-       from mp_daily d join mp_site_map sm on sm.site = d.site where d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2`, [firstMonth, to, sites]),
+       from mp_daily d join mp_site_map sm on sm.site = d.site where d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2`, [firstMonth, full, sites]),
   ]);
   const provisional = (s: Site, m: string) => prov.length > 0 && s === "South" && m === "2026-10-01";
   const book = (s: Site, m: string, item: string) => (provisional(s, m) ? null : booked.find((b) => b.site === s && b.month === m && b.item === item)?.actual ?? null);

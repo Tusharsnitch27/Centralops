@@ -1,12 +1,12 @@
 import "server-only";
 import { q } from "../db";
-import { addDays, addMonths, monthStart, today } from "@/lib/dates";
+import { addDays, addMonths, monthStart } from "@/lib/dates";
 import { costBase, WD, type Key } from "./costBase";
 import { dailyRows } from "./sources";
 import { norms } from "./view";
 import { crewOf } from "./teams";
 import { daysIn } from "./aggregate";
-import { OVERVIEW_FN, perTxn, type Site } from "./overviewMath";
+import { OVERVIEW_FN, perTxn, sumAll, type Site } from "./overviewMath";
 import { idealDayHeads, shiftSplit, sumSites } from "./planMath";
 import type { FnKey, FnSite } from "./types";
 
@@ -37,10 +37,7 @@ async function idealHeadsBy(sites: Site[], from: string, to: string, months: str
 /** Actual vs ideal heads and ₹ per function per day. ₹ = heads × the site-month rate (costBase), only on covered days (the Overview's rule). */
 export async function dayOnDay(site: FnSite, from: string, to: string): Promise<DodData> {
   const sites = site === "Both" ? SITES : [site], months = monthsOf(from, to);
-  // costBase's rate and B2B split read the month through its `to`: run it to month end (or yesterday) so a day matches the Overview's
-  const monthEnd = addDays(addMonths(monthStart(to), 1), -1), yest = addDays(today(), -1);
-  const cbTo = monthEnd < yest ? monthEnd : yest > to ? yest : to;
-  const [cb, ideal, deploys] = await Promise.all([costBase(sites, from, cbTo, months),idealHeadsBy(sites, from, to, months), deploymentsFor(sites, from, to)]);
+  const [cb, ideal, deploys] = await Promise.all([costBase(sites, from, to, months), idealHeadsBy(sites, from, to, months), deploymentsFor(sites, from, to)]);
   const days: string[] = [], rows: DodData["rows"] = {};
   for (let d = from; d <= to; d = addDays(d, 1)) {
     days.push(d);
@@ -77,7 +74,7 @@ export async function planFor(site: Site, day: string): Promise<{ dept: string; 
   ]);
   const depts = [...new Set(FNS.map((f) => OVERVIEW_FN[f].dept))];
   return depts.flatMap((dept) => {
-    const need = sumSites(FNS.filter((f) => OVERVIEW_FN[f].dept === dept).map((f) => ideal.get(`${f}|${site}|${day}`) ?? null));
+    const need = sumAll(FNS.filter((f) => OVERVIEW_FN[f].dept === dept).map((f) => ideal.get(`${f}|${site}|${day}`) ?? null));
     const h = (s: string) => mix.filter((m) => m.dept === dept && m.shift === s).reduce((a, m) => a + m.heads, 0);
     const split = need == null ? null : shiftSplit(need, { Day: h("Day"), Night: h("Night") });
     return (["Day", "Night"] as const).map((shift) => ({ dept, shift, needed: split ? split[shift] : null }));
