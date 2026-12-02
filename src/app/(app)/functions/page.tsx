@@ -6,6 +6,7 @@ import { n0, n1, Section } from "@/components/aop/processing/bits";
 import { requireUser } from "@/server/auth";
 import { FN_LABEL, functionsOverview, ROWS, type Agg, type Basis, type Key, type OverviewData } from "@/server/functions/overview";
 import { OVERVIEW_FN, SUPPORT_TXN, sumAll, type Site } from "@/server/functions/overviewMath";
+import { savingsLevers } from "@/server/functions/levers";
 import { dayOnDay, planFor, type DodData } from "@/server/functions/dayOnDay";
 import { fnWindow } from "@/server/functions/view";
 import { DayOnDay, parseDod } from "@/components/functions/DayOnDay";
@@ -40,7 +41,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   const sp = await searchParams;
   const site = parseSite(sp.site), mode = parseMode(sp.mode), q = { site, mode, cycle: sp.cycle };
   const dod = parseDod(sp.dod), dq = { ...q, dod: sp.dod };
-  const [view, dodData] = await Promise.all([functionsOverview(site, mode), mode === "day" ? (({ from, to }) => dayOnDay(site, from, to))(fnWindow("day")) : null]);
+  const [view, dodData, levers] = await Promise.all([functionsOverview(site, mode), mode === "day" ? (({ from, to }) => dayOnDay(site, from, to))(fnWindow("day")) : null, mode === "day" ? savingsLevers(site) : null]);
   const plan = dodData ? await planLine(dodData, site) : null;
   const label = (k: string) => (mode === "day" ? fmtDate(k) : fmtMonth(`${k}-01`));
   const partial = (a: Agg) => a.days < a.of;
@@ -71,6 +72,22 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
         <div className="mb-3">
           <Section open title="Day on day" sub="Tint: amber up to 15 % over ideal, red above.">
             <DayOnDay d={dodData} q={dq} mode={dod} plan={plan} />
+          </Section>
+        </div>
+      )}
+
+      {levers && (
+        <div className="mb-3">
+          <Section open title="Where to save" sub="Last full month. ₹ from the pages linked.">
+            <table className="w-full text-[12.5px]">
+              <thead><tr className="border-b border-line text-left text-ink-3"><th className="px-4 py-2 font-medium">Lever</th><th className="px-4 py-2 text-right font-medium">₹ a month</th><th className="px-4 py-2 font-medium">Source</th></tr></thead>
+              <tbody>{levers.map((l) => (
+                <tr key={l.label} className="border-b border-line last:border-0">
+                  <td className="px-4 py-2">{l.label}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{l.rupees == null ? "—" : inr(l.rupees)}</td>
+                  <td className="px-4 py-2"><Link href={fnHref(l.fn, q)} className="hover:text-accent-ink">{FN_LABEL(l.fn)}</Link>{l.note && <span className="text-ink-3"> · {l.note}</span>}</td>
+                </tr>))}</tbody>
+            </table>
           </Section>
         </div>
       )}

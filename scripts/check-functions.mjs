@@ -1,7 +1,7 @@
 // Self-check: shared maths for the AOP Functions view.
 // node --experimental-strip-types scripts/check-functions.mjs
 import assert from "node:assert/strict";
-import { unitsPerHead, idealHeads, manpowerGap, perUnit, zoneClass, dearerWh, longTailPremium } from "../src/server/functions/math.ts";
+import { unitsPerHead, idealHeads, manpowerGap, perUnit, zoneClass, dearerWh, longTailPremium, excessOver, splitSavings } from "../src/server/functions/math.ts";
 import { workbookActual, workbookMonthVolumes } from "../src/server/functions/workbookHistory.ts";
 
 const close = (a, b, d = 0.01) => assert.ok(Math.abs(a - b) < d, `${a} ≠ ${b}`);
@@ -466,3 +466,9 @@ console.log("functions rulebook scenario OK");
   assert.equal(splitByShare({ NSO: 5 }, null, null)[0].heads, null);
   console.log("order type split OK");
 }
+
+// where to save: excess ₹ sums signed days with both sides known; splitting = extra shipments × CPS
+const ex = excessOver([{ heads: 12, idealHeads: 10, cost: 1200, idealCost: 1000 }, { heads: 8, idealHeads: 10, cost: 800, idealCost: 1000 }, { heads: 9, idealHeads: null, cost: 900, idealCost: null }]);
+assert.equal(ex.rupees, 0); assert.equal(ex.heads, 0);
+assert.equal(excessOver([{ heads: 1, idealHeads: null, cost: 1, idealCost: null }]), null);
+assert.deepEqual(splitSavings(106194, 106518, 50), { extra: 324, rupees: 16200 });

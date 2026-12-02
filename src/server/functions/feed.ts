@@ -214,7 +214,7 @@ const INV_MASTER = "snitch_db.maplemonk.snitch_final_inventory_wh2";
 const ORDER_TYPE_CASE = `CASE ${Object.entries(ORDER_TYPE_GROUP).map(([k, g]) => (k === "FRESH" ? `WHEN UPPER(ORDER_TYPE) LIKE 'FRESH%' THEN '${g}'` : `WHEN UPPER(ORDER_TYPE) = '${k}' THEN '${g}'`)).join(" ")} ELSE '${ORDER_TYPE_OTHER}' END`;
 const CATEGORY_SQL = `WITH f AS (
   SELECT TO_VARCHAR(DATE_TRUNC('month', dispatched_timestamp), 'YYYY-MM-DD') AS m, ${SITE("warehouse_name")} AS site, ${UC_STREAM} AS stream,
-    ${CAT("category")} AS cat, saleorderitemcode, shippingpackagecode, ${ORDER_TYPE_CASE} AS otype
+    ${CAT("category")} AS cat, saleorderitemcode, shippingpackagecode, order_id, ${ORDER_TYPE_CASE} AS otype
   FROM snitch_db.maplemonk.UNICOMMERCE_FACT_ITEMS_INTERMEDIATE
   WHERE dispatched_timestamp >= TO_DATE('{from}') AND warehouse_name IN ('SAPL-WH1','SAPL-WH2','SAPL-NORTH-TAURU')),
 c AS (SELECT REGEXP_SUBSTR("Item SkuCode", '^(.*)-[^-]+$', 1, 1, 'e') AS g, MAX(${CAT('"Category Name"')}) AS cat FROM ${INV_MASTER}
@@ -223,6 +223,8 @@ a AS (SELECT ASN_NUMBER, MAX(IFF(WAREHOUSE = 'NORTH_WH', 'North', 'South')) AS s
   FROM snitch_db.maplemonk.WAM_ASN_INWARD WHERE GATE_ENTRY_TIME >= TO_DATE('{from}') AND WAREHOUSE IN ('NORTH_WH','SOUTH_WH') GROUP BY 1)
 SELECT m AS month, site, stream, cat AS category, 'units' AS metric, COUNT(DISTINCT saleorderitemcode) AS value FROM f WHERE stream <> 'Other' GROUP BY 1, 2, 3, 4
 UNION ALL SELECT m, site, stream, otype, 'order_type', COUNT(DISTINCT saleorderitemcode) FROM f WHERE stream = 'B2B Retail' GROUP BY 1, 2, 3, 4
+UNION ALL SELECT m, site, stream, '(all)', 'orders', COUNT(DISTINCT order_id) FROM f WHERE stream = 'B2C Shopify' GROUP BY 1, 2, 3
+UNION ALL SELECT m, site, stream, '(all)', 'packages', COUNT(DISTINCT shippingpackagecode) FROM f WHERE stream = 'B2C Shopify' GROUP BY 1, 2, 3
 UNION ALL SELECT m, site, stream, cat, 'shipments', COUNT(DISTINCT shippingpackagecode) FROM f WHERE stream <> 'Other' GROUP BY 1, 2, 3, 4
 UNION ALL SELECT m, site, stream, '(all)', 'shipments', COUNT(DISTINCT shippingpackagecode) FROM f WHERE stream <> 'Other' GROUP BY 1, 2, 3
 UNION ALL SELECT m, site, stream, '${LONG_TAIL_KEY}', 'shipments', COUNT(DISTINCT shippingpackagecode) FROM f
