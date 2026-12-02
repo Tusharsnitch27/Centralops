@@ -1,4 +1,5 @@
 // Pure maths for Cost Control's day on day and the warehouse plan (no server imports; scripts/check-functions.mjs runs it).
+import { timingSafeEqual } from "node:crypto";
 
 /** Heads on the floor a day needs: projection ÷ units per head + the minimum crew's daily presence. No projection or norm → null, never 0. */
 export const idealDayHeads = (projected: number | null, uph: number | null, crewDaily = 0): number | null =>
@@ -16,3 +17,11 @@ export function shiftSplit(need: number, mix: { Day: number; Night: number } | n
 
 /** Both = South + North; any site missing makes it missing. */
 export { sumAll as sumSites } from "./overviewMath.ts";
+
+/** Bearer-token check for the plan endpoint: constant-time; unset secret or different length → false. */
+export function planAuth(header: string | null, secret: string | undefined): boolean {
+  if (!header || !secret) return false;
+  const a = Buffer.from(header.replace(/^Bearer\s+/i, ""));
+  const b = Buffer.from(secret);
+  return a.length === b.length && timingSafeEqual(a, b);
+}

@@ -444,3 +444,14 @@ console.log("functions rulebook scenario OK");
   assert.equal(sumSites([3, 4]), 7);
   console.log("day on day maths OK");
 }
+
+// Plan endpoint auth (Task 4)
+{
+  const { planAuth } = await import("../src/server/functions/planMath.ts");
+  assert.equal(planAuth("Bearer abc", "abc"), true);
+  assert.equal(planAuth(null, "abc"), false);
+  assert.equal(planAuth("Bearer abc", undefined), false);
+  assert.equal(planAuth("Bearer abd", "abc"), false);
+  assert.equal(planAuth("Bearer abcd", "abc"), false);               // different length
+  console.log("plan auth OK");
+}
