@@ -53,24 +53,24 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   return (
     <div className="animate-fade-in">
       <FunctionsHeader active="overview" q={dq} title="Cost Control"
-        subtitle={`Heads present, items handled and what they cost, ${mode === "day" ? `last 30 days to ${fmtDate(view.to)}` : `financial year to ${fmtDate(view.to)}`}.`} />
+        subtitle={mode === "day" ? `Last 30 days to ${fmtDate(view.to)}` : `Financial year to ${fmtDate(view.to)}`} />
 
       <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Tile label="Heads worked" value={n0(w.total.heads)} foot={`a day on average · ${n0(w.total.headDays)} head-days`}
-          hint="Attendance: people present per day, every department counted once, averaged over the days with attendance." />
+          hint="People present per day, averaged over days with attendance." />
         <Tile label="Items handled" value={n0(w.total.txn)} foot={partial(w.total) ? `${w.total.days} of ${w.total.of} days covered` : "put away, dispatched and moved"}
-          tone={partial(w.total) ? "warn" : undefined} hint="Items handled across every warehouse activity: pieces put away (inward, returns), items dispatched, pieces moved in inventory audits. An item is counted at each activity it passes through (put away, later dispatched)." />
+          tone={partial(w.total) ? "warn" : undefined} hint="Pieces put away, items dispatched and pieces moved in audits. Counted at every activity." />
         <Tile label="Payroll per head" value={w.total.salary == null ? "—" : inr(w.total.salary)} foot={`a month · ${basisFoot(w.total.basis)}`}
-          hint="Manpower cost ÷ heads on roll; heads on roll = head-days present ÷ 23 working days. Payroll from the WH payroll sheet (Quess + Keka, before GST) where it has the month, else the salary master." />
+          hint="Manpower cost ÷ heads on roll (head-days ÷ 23)." />
         <Tile label="Cost per item handled" value={rs(w.total.perTxn)} foot={`${span} · ${basisFoot(w.total.basis)}`}
-          hint="Manpower cost ÷ items handled over the same covered days (attendance and the items feed both in)." />
+          hint="Manpower cost ÷ items handled, same covered days." />
         <Tile label="Manpower cost" value={inr(w.total.cost)} foot={`${w.total.days} covered days · ${basisFoot(w.total.basis)}`}
-          hint="Payroll Apr–Oct from the WH payroll sheet (Quess + Keka, before GST); other months the salary calculation (head-days × salary master ÷ 23, no OT). Covered days only." />
+          hint="WH payroll sheet where booked, else salary calculation. Covered days only." />
       </div>
 
       {dodData && (
         <div className="mb-3">
-          <Section open title="Day on day" sub="Tint: amber up to 15 % over ideal, red above.">
+          <Section open title="Day on day" sub="Amber: up to 15 % over ideal. Red: more.">
             <DayOnDay d={dodData} q={dq} mode={dod} plan={plan} />
           </Section>
         </div>
@@ -78,7 +78,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
 
       {levers && (
         <div className="mb-3">
-          <Section open title="Where to save" sub="Last full month. ₹ from the pages linked.">
+          <Section open title="Where to save" sub="Last full month">
             <table className="w-full text-[12.5px]">
               <thead><tr className="border-b border-line text-left text-ink-3"><th className="px-4 py-2 font-medium">Lever</th><th className="px-4 py-2 text-right font-medium">₹ a month</th><th className="px-4 py-2 font-medium">Source</th></tr></thead>
               <tbody>{levers.map((l) => (
@@ -99,8 +99,8 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
       <div className="space-y-3">
         <FunctionTable d={view} q={q} />
         {mode === "month" && <MonthTable d={view} />}
-        <Section title="How these are counted" sub="What each column means and where the cost comes from.">
-          <Definitions d={view} />
+        <Section title="How these are counted">
+          <Definitions />
         </Section>
       </div>
     </div>
@@ -145,21 +145,21 @@ function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>
     );
   };
   return (
-    <Section open title="By function" sub="Heads present, items handled and their cost over the covered days; packages / putaway lines alongside. Open a function for its volume, ideal and cost.">
+    <Section open title="By function">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[940px]">
           <thead><tr><th>Function · counts</th><th className="text-right">Heads a day</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th>
             <th className="text-right" title="Packages dispatched / putaway lines">Packages / lines</th><th className="text-right">Items / head-day</th><th className="text-right">Cost</th><th className="text-right">₹ per item</th><th className="text-right">Coverage</th>
-            <th className="text-right" title="On time against the function's SLA: inward ≤ 24 h, B2C by the TAT deadline, B2B Retail by the handover deadline, returns ≤ 2 days received → processed; B2B Marketplace has no TAT">SLA</th></tr></thead>
+            <th className="text-right" title="Share on time against each function's SLA. B2B Marketplace has none.">SLA</th></tr></thead>
           <tbody>{ROWS.map(row)}</tbody>
         </table>
       </div>
       <div className="space-y-0.5 border-t border-line px-4 py-2.5 text-[12px] text-ink-3">
         {d.pools.map((p) => (
           <p key={p.dept}><span className="font-medium text-ink-2">{p.dept}</span> {n1(p.heads)} heads a day, shared: {p.parts.map((x) => `${FN_LABEL(x.fn)} ${n1(x.heads)}`).join(" + ")}
-            {p.dept === "B2B Forward" ? " — split by each month's workload (items dispatched ÷ units per head)." : " — split by AOP › Processing's channel weights."}</p>
+            {p.dept === "B2B Forward" ? ", split by monthly workload." : ", split by channel weights."}</p>
         ))}
-        <p><span className="text-warn">*</span> salary calculation (head-days × salary master ÷ 23, no OT) where payroll is not booked. A function's cost is its head-days at the site's monthly rate per head-day, so the rows add up to the total.</p>
+        <p><span className="text-warn">*</span> salary calculation, payroll not booked</p>
       </div>
     </Section>
   );
@@ -168,7 +168,7 @@ function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>
 /** Month on month, warehouse total: the month-to-date month and partial coverage marked; ratios from summed figures over covered days. */
 function MonthTable({ d }: { d: OverviewData }) {
   return (
-    <Section open title="Month on month" sub="Warehouse total over each month's covered days. Payroll Apr–Oct from the WH payroll sheet (Quess + Keka, before GST); other months the salary calculation (*).">
+    <Section open title="Month on month" sub="Warehouse total, covered days">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[760px]">
           <thead><tr><th>Month</th><th className="text-right">Heads a day</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th><th className="text-right">Manpower cost</th>
@@ -194,17 +194,17 @@ function MonthTable({ d }: { d: OverviewData }) {
   );
 }
 
-function Definitions({ d }: { d: OverviewData }) {
+function Definitions() {
   return (
-    <div className="space-y-3 px-4 py-3 text-[12.5px] text-ink-2">
-      <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-[180px_1fr]">
-        <dt className="font-medium">Heads a day</dt><dd className="text-ink-3">People present per day from attendance (day × site × department), every department once; a month is the average over its days with attendance. B2C Forward is split between Shopify and Marketplace by AOP › Processing's channel weights; B2B Forward between Retail and Marketplace by each month's workload.</dd>
-        <dt className="font-medium">Items handled</dt><dd className="text-ink-3">The transaction: pieces put away (putaway completed quantity — inward and both returns; the inward team, unloaders included, over the pieces they bring in, never per box), items dispatched (forward), pieces moved in inventory audits (support). The total adds every activity, so an item is counted again at each step it passes through.</dd>
-        <dt className="font-medium">Packages / putaway lines</dt><dd className="text-ink-3">The secondary count: UC shipping packages dispatched (a store or marketplace consignment is one) and putaway lines (one SKU into one bin).</dd>
-        <dt className="font-medium">Manpower cost</dt><dd className="text-ink-3">Payroll from the WH payroll sheet (Quess subtotal + Keka payout, before GST) for the months it has; else the Cost Master's Monthly Manpower Cost + OT where booked; else the salary calculation (head-days present × salary master ÷ 23, no OT), marked *. Spread over the month's head-days: a row's cost is its head-days at that rate, over its covered days.</dd>
-        <dt className="font-medium">₹ per item</dt><dd className="text-ink-3">Manpower cost ÷ items handled over the same covered days (attendance and the items feed both in); days without either are left out of both.</dd>
-        <dt className="font-medium">Payroll per head</dt><dd className="text-ink-3">Manpower cost excluding OT ÷ heads on roll (head-days present ÷ 23 working days), a month.</dd>
-      </dl>
-    </div>
+    <ul className="list-disc space-y-1 px-4 py-3 pl-9 text-[12.5px] text-ink-2">
+      <li>Heads: people present per day from attendance, each department once. A month is the average over days with attendance.</li>
+      <li>B2C Forward heads are split by AOP › Processing channel weights; B2B Forward by each month's workload (items dispatched ÷ units per head).</li>
+      <li>Items handled: pieces put away, items dispatched, pieces moved in inventory audits. The total counts an item at every step.</li>
+      <li>Packages / lines: UC packages dispatched; putaway lines (one SKU into one bin).</li>
+      <li>Manpower cost: WH payroll sheet (Quess + Keka, before GST) where it has the month, else Cost Master, else salary calculation (head-days × salary master ÷ 23, no OT), marked *.</li>
+      <li>A row's cost is its head-days at the month's rate per head-day, so rows add up to the total.</li>
+      <li>₹ per item: manpower cost ÷ items handled over covered days. Days missing either are left out of both.</li>
+      <li>Payroll per head: cost excluding OT ÷ heads on roll (head-days ÷ 23).</li>
+    </ul>
   );
 }

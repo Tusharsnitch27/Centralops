@@ -51,8 +51,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
   return (
     <div className="animate-fade-in">
       <FunctionsHeader active={fn} q={q} title={FN[fn].label}
-        subtitle={mode === "day" ? "Last 30 days to yesterday: planned, received and processed volume against the heads on the floor and what they cost."
-          : "Financial year to date, month on month: volume against the heads on roll and what they cost."} />
+        subtitle={mode === "day" ? "Last 30 days to yesterday" : "Financial year to date"} />
 
       <div className="card mb-3 px-4 py-3">
         <FunctionChart data={data} heads={mode === "day" ? "Heads on the floor" : "Heads on roll"}
@@ -73,7 +72,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
       </div>
 
       <div className="space-y-3">
-        <Section title="Where the extra cost comes from" sub="Actual cost minus the cost at ideal heads, by cause; a minus is a saving. Open for the breakdown."
+        <Section title="Where the extra cost comes from"
           summary={<GapNet parts={view.manpowerGap} />}>
           <GapTable title="Manpower" parts={view.manpowerGap} />
           {view.logisticsGap && <GapTable title="Freight" parts={view.logisticsGap} />}
@@ -81,6 +80,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
         {(view.explain.notes.length > 0 || view.explain.adhoc.length > 0 || view.explain.sharedTeam) && <Explain e={view.explain} />}
         {cats && <Categories c={cats} fn={fn} />}
         {otypes && <OrderTypes items={otypes} points={view.points} />}
+        <Section title="How these are counted"><Definitions /></Section>
       </div>
     </div>
   );
@@ -95,9 +95,9 @@ function Scenario({ s }: { s: NonNullable<Awaited<ReturnType<typeof functionView
   const lm = (x: number) => `${inr(Math.abs(x))} ${x >= 0 ? "less" : "more"}`;
   return (
     <span className="tabular text-ink-2">
-      Heads needed for store orders — as placed: {n0(peak?.asIsHeads ?? null)} heads{peak ? ` in ${fmtMonth(peak.key)}` : ""}, {inr(asIs)} → on rulebook days: {n0(peak?.heads ?? null)} heads, {inr(rb)}
+      Store-order heads, as placed: {n0(peak?.asIsHeads ?? null)}{peak ? ` in ${fmtMonth(peak.key)}` : ""}, {inr(asIs)}. On rulebook days: {n0(peak?.heads ?? null)}, {inr(rb)}
       <span className="block">
-        Staffing sized to the store-order peak: {s.deltaManpower == null ? "—" : `${lm(s.deltaManpower)}${s.manpowerPerUnit == null ? "" : ` (₹${Math.abs(s.manpowerPerUnit).toFixed(2)} per unit)`}`}
+        Sized to the peak: {s.deltaManpower == null ? "—" : `${lm(s.deltaManpower)}${s.manpowerPerUnit == null ? "" : ` (₹${Math.abs(s.manpowerPerUnit).toFixed(2)} per unit)`}`}
         {" · "}Cross-zone freight: {s.deltaFreight != null ? lm(s.deltaFreight) : s.freightMissing ? `not available for ${s.freightMissing}` : "—"}
       </span>
     </span>
@@ -107,10 +107,10 @@ function Scenario({ s }: { s: NonNullable<Awaited<ReturnType<typeof functionView
 /** Events, ad-hoc work outside BAU and the shared-team pattern: what the gap's "output per head" part is made of, where it is known. */
 function Explain({ e }: { e: Awaited<ReturnType<typeof functionView>>["explain"] }) {
   return (
-    <Section open title="What explains the gap" sub="Events and ad-hoc work outside BAU from the justification workbook; ad-hoc ₹ is taken out of output per head above.">
+    <Section open title="What explains the gap" sub="From the justification workbook">
       {(e.notes.length > 0 || e.sharedTeam) && (
         <ul className="list-disc space-y-1 py-3 pl-9 pr-4 text-[12.5px] text-ink-2">
-          {e.notes.map((x) => <li key={x.site + x.month + x.note}><span className="text-ink-4">{x.site} · {fmtMonth(x.month)} — </span>{x.note}</li>)}
+          {e.notes.map((x) => <li key={x.site + x.month + x.note}><span className="text-ink-4">{x.site} · {fmtMonth(x.month)}: </span>{x.note}</li>)}
           {e.sharedTeam && <li>{e.sharedTeam}</li>}
         </ul>
       )}
@@ -165,7 +165,7 @@ function Categories({ c, fn }: { c: CategoryView; fn: FnKey }) {
   const head = (first: string) => <thead><tr><th>{first}</th>{c.months.map((m) => <th key={m} className="text-right">{fmtMonth(m)}</th>)}</tr></thead>;
   const ltStart = c.units.findIndex((u) => u.longTail);
   return (
-    <Section open title="By category" sub={`Share of ${fn === "inwards" || fn.endsWith("returns") ? "units put away" : "units dispatched"} by category; non-apparel (long tail) listed apart.`}>
+    <Section open title="By category">
       <table className="table-base">
         {head("Category · % of units")}
         <tbody>
@@ -199,7 +199,7 @@ function Categories({ c, fn }: { c: CategoryView; fn: FnKey }) {
           </tbody>
         </table>
       )}
-      {c.courier && <p className="px-4 pb-3 pt-1 text-[11.5px] text-ink-4">From the couriers' own per-AWB bills (pre-tax, RTO included), each AWB matched to its package; both sites. Shadowfax's main forward bill has no AWBs, so it is not split.{c.courier.unpriced ? ` ${n0(c.courier.unpriced)} long-tail shipments went with couriers that carried no apparel-only parcels and are not priced.` : ""}</p>}
+      {c.courier && <p className="px-4 pb-3 pt-1 text-[11.5px] text-ink-4">Per-AWB courier bills, pre-tax, RTO included, both sites. Shadowfax's main forward bill has no AWBs and is left out.{c.courier.unpriced ? ` ${n0(c.courier.unpriced)} long-tail shipments are unpriced (no apparel-only parcels with that courier).` : ""}</p>}
       {c.issues && (
         <table className="table-base">
           {head("Factory issues (issue tracker, to Oct) · qty per 100 units put away")}
@@ -221,7 +221,7 @@ function OrderTypes({ items, points }: { items: Record<string, Record<string, nu
   for (const m of months) for (const [g, v] of Object.entries(items[m])) win[g] = (win[g] ?? 0) + v;
   const rows = splitByShare(win, heads.length ? heads.reduce((a, p) => a + p.actualHeads!, 0) / heads.length : null, costs.length ? costs.reduce((a, p) => a + p.actualCost!, 0) : null);
   return (
-    <Section open title="By order type" sub="Heads and ₹ split by each order type's share of items.">
+    <Section open title="By order type">
       <table className="table-base">
         <thead><tr><th>Order type</th><th className="text-right">Items · {fmtMonth(last)}</th><th className="text-right">Items · window</th><th className="text-right">Share</th>
           <th className="text-right">Heads</th><th className="text-right">₹</th><th className="text-right">₹ per item</th></tr></thead>
@@ -240,19 +240,19 @@ const SLA_RULE: Record<FnKey, string> = { inwards: "gate entry → putaway withi
   b2b_retail: "handed over by the handover deadline", b2b_marketplace: "no TAT; capacity 5,000 items a day", b2c_returns: "received → processed within 2 days", b2b_returns: "received → processed within 2 days" };
 
 const pct = (x: number) => `${Math.round(100 * x)} %`;
-/** "As run over this period: 20 % processed the same day, 72 % within 24 h, 90 % within 48 h (the current row below)." */
+/** "As run: 20 % of returns processed the same day, 72 % by 24 h, 90 % by 48 h (current row below)." */
 const asRunLine = (p: Pointers, what: string) => {
   const t = p.asRun;
-  if (!t) return `No processing times for these ${what} in this period, so the current row is the 48 h SLA.`;
-  return `As run over this period: ${pct(t[0]!.share)} of ${what} processed the same day, ${pct(t[1]!.share)} by 24 h and ${pct(t[2]!.share)} by 48 h, counting cumulatively (the current row below).`;
+  if (!t) return `No processing times for these ${what} this period; the current row is the 48 h SLA.`;
+  return `As run: ${pct(t[0]!.share)} of ${what} processed the same day, ${pct(t[1]!.share)} by 24 h, ${pct(t[2]!.share)} by 48 h (current row below).`;
 };
 
 /** Why each function is staffed as it is (Malhar M, 25 Nov 2026), under the SLA line. */
 const WHY: Partial<Record<FnKey, (p: Pointers) => string>> = {
   b2c_shopify: () => "Shopify has 4 dispatch cutoffs a day, so an order gets about 4–5 hours to ship (the median order ships in 2–3 hours, as of 25 Nov). The load is lopsided: about half the day's orders (47–49 % in the 30 days to 25 Nov) come in between 4 PM and midnight for the 2 AM cutoff, so the evening and night shifts carry the peak. The table sizes a whole day's team; a looser SLA would let it spread the peaks.",
-  b2c_marketplace: (p) => `Marketplace SLAs are set by each marketplace: tight, overlapping through the day, and not ours to trade off. Central Ops staffs it to make every cutoff: the ${p.actual.heads == null ? "" : `${n0(p.actual.heads)} `}heads a day on the floor are what that takes, so there is no SLA trade-off to show here.`,
-  b2c_returns: (p) => `${asRunLine(p, "returns")} The clock runs from receiving through every step a return goes through — receiving, QC, processing, SPF, WPR and putaway — so most returns finish the next day rather than the day they land; with volumes this high the team is staffed to the projection and run on processing output, not same-day clearing.`,
-  b2b_returns: (p) => `${p.asRun ? asRunLine(p, "store returns") : "Until the Retail Return Tool is connected, the team is taken as sized for 20 % processed within 24 h and the other 80 % within 48 h (the current row below)."} The time covers receiving, QC, processing, WPR and putaway (SPF rarely applies to store returns).`,
+  b2c_marketplace: (p) => `Marketplace SLAs are set by each marketplace and are not ours to trade off. The ${p.actual.heads == null ? "" : `${n0(p.actual.heads)} `}heads a day on the floor are what it takes to make every cutoff.`,
+  b2c_returns: (p) => `${asRunLine(p, "returns")} The clock covers receiving, QC, processing, SPF, WPR and putaway, so most returns finish the next day. The team is staffed to the projection and run on processing output, not same-day clearing.`,
+  b2b_returns: (p) => `${p.asRun ? asRunLine(p, "store returns") : "Until the Retail Return Tool is connected, the team is taken as sized for 20 % within 24 h and 80 % within 48 h (current row below)."} The time covers receiving, QC, processing, WPR and putaway.`,
   inwards: () => "Space: running the warehouse at 75–80 % space utilisation would lift putaway output per head, since putters lose less time finding space. Today box management takes people only to create space; that work falls away once utilisation is in range.",
 };
 
@@ -266,15 +266,15 @@ function CostPointers({ fn, p, prepack }: { fn: FnKey; p: Pointers; prepack: str
       <ul className="list-disc space-y-1 pl-5">
         <li><span className="font-medium">SLA</span> ({SLA_RULE[fn]}): {p.sla.pct == null ? (fn === "b2b_marketplace" ? "not measured" : "no data for this period") : `${p.sla.pct.toFixed(1)} % on time, ${n0(p.sla.missed)} of ${n0(p.sla.judged)} units missed it`}.</li>
         {WHY[fn] && <li>{WHY[fn]!(p)}</li>}
-        <li><span className="font-medium">Actual cost</span> on the days attendance is in: {n0(p.actual.heads)} heads a day, {inr(p.actual.rupees)}, {rs(p.actual.perUnit)} per unit.</li>
+        <li><span className="font-medium">Actual cost</span> (days with attendance): {n0(p.actual.heads)} heads a day, {inr(p.actual.rupees)}, {rs(p.actual.perUnit)} per unit.</li>
         {p.team && (
           <li><span className="font-medium">{fn === "b2b_marketplace" ? "A team sized to 5,000 items a day" : "A team at the projected average day"}</span>: {n0(p.team.heads)} heads a day would cost {inr(p.team.rupees)} ({rs(p.team.perUnit)} per unit)
-            {p.team.saving != null && <>, <span className={p.team.saving > 0 ? "font-medium text-ok" : "text-warn"}>{inr(Math.abs(p.team.saving))} {p.team.saving > 0 ? "less" : "more"}</span> than actual</>} — enough for BAU days.</li>
+            {p.team.saving != null && <>, <span className={p.team.saving > 0 ? "font-medium text-ok" : "text-warn"}>{inr(Math.abs(p.team.saving))} {p.team.saving > 0 ? "less" : "more"}</span> than actual</>}.</li>
         )}
         {p.above && (
-          <li><span className="font-medium">When volume runs above it</span>: on {n0(p.above.exceedDays)} days volume was above that team's capacity; holding the team, about {n0(p.above.breachUnits)} units ({p.above.pct == null ? "—" : `${p.above.pct.toFixed(1)} %`}) {fn === "b2b_marketplace" ? "would not be cleared the same day" : fn === "b2b_returns" ? "would miss the 48 h limit" : "would miss the SLA"}. Cost stays the same — the excess turns into breaches, not extra heads.</li>
+          <li><span className="font-medium">When volume runs above it</span>: on {n0(p.above.exceedDays)} days volume was above that team's capacity; holding the team, about {n0(p.above.breachUnits)} units ({p.above.pct == null ? "—" : `${p.above.pct.toFixed(1)} %`}) {fn === "b2b_marketplace" ? "would not be cleared the same day" : fn === "b2b_returns" ? "would miss the 48 h limit" : "would miss the SLA"}. Cost stays the same; the excess becomes breaches.</li>
         )}
-        {prepack.map((x) => <li key={x}><span className="font-medium">Pre-packs</span> — {x}</li>)}
+        {prepack.map((x) => <li key={x}><span className="font-medium">Pre-packs</span>: {x}</li>)}
       </ul>
       {p.byTat.length > 0 && (
         <div className="mt-2.5 overflow-x-auto">
@@ -292,9 +292,21 @@ function CostPointers({ fn, p, prepack }: { fn: FnKey; p: Pointers; prepack: str
               );
             })}</tbody>
           </table>
-          <p className="mt-1 text-[11.5px] text-ink-4">The smallest steady team that, clearing the oldest work first, gets 95 % of this period's units within the SLA (as the SLA % above is counted). A longer SLA lets the team spread the peaks over more days, so fewer heads hold it.{p.scale != null && ` Heads are at this team's own output per head (${(1 / p.scale).toFixed(2)} × the IPP norm), so the current row is the team on the floor.`}</p>
+          <p className="mt-1 text-[11.5px] text-ink-4">{p.scale != null && `Heads at this team's own output per head (${(1 / p.scale).toFixed(2)} × the IPP norm).`}</p>
         </div>
       )}
     </div>
+  );
+}
+
+function Definitions() {
+  return (
+    <ul className="list-disc space-y-1 py-3 pl-9 pr-4 text-[12.5px] text-ink-2">
+      <li>Extra cost: actual cost minus cost at ideal heads, by cause. A minus is a saving.</li>
+      <li>Ad-hoc ₹ is taken out of "Output per head against the norm".</li>
+      <li>Heads to hold an SLA: the smallest steady team that clears the oldest work first and gets 95 % of units within the SLA. A longer SLA spreads the peaks, so fewer heads.</li>
+      <li>By category: share of units put away (inwards, returns) or dispatched. Long tail is non-apparel.</li>
+      <li>By order type: heads and ₹ split by each type's share of items.</li>
+    </ul>
   );
 }
