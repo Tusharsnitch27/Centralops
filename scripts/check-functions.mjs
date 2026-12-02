@@ -426,3 +426,21 @@ console.log("functions rulebook scenario OK");
   assert.ok(Math.abs(p.byTat[0].rupees - p.byTat[0].heads * 1000) < 1e-6); // ₹ = heads × the same 1 costed day × 1,000 (not 2 days)
   console.log("functions review fixes OK");
 }
+
+// Day on day + warehouse plan (Task 3, 2 Dec 2026)
+{
+  const { idealDayHeads, avgDayHeads, shiftSplit, sumSites } = await import("../src/server/functions/planMath.ts");
+  assert.equal(idealDayHeads(3000, 750), 4);
+  assert.equal(idealDayHeads(null, 750), null);                        // attendance but no projection: ideal "—", never 0
+  assert.equal(idealDayHeads(0, 750), null);
+  assert.equal(idealDayHeads(3000, null), null);
+  assert.equal(idealDayHeads(3000, 750, 2), 6);                        // + the minimum crew's daily presence
+  assert.equal(avgDayHeads(90000, 30, 750), 4);
+  assert.equal(avgDayHeads(null, 30, 750), null);
+  assert.deepEqual(shiftSplit(10, { Day: 30, Night: 10 }), { Day: 7.5, Night: 2.5 });
+  assert.deepEqual(shiftSplit(10, null), { Day: 10, Night: 0 });       // no shift history: all to Day
+  assert.deepEqual(shiftSplit(10, { Day: 0, Night: 0 }), { Day: 10, Night: 0 });
+  assert.equal(sumSites([3, null]), null);                             // Both: a site missing that day makes the cell "—", not half
+  assert.equal(sumSites([3, 4]), 7);
+  console.log("day on day maths OK");
+}

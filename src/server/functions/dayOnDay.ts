@@ -1,0 +1,85 @@
+import "server-only";
+import { q } from "../db";
+import { addDays, addMonths, monthStart, today } from "@/lib/dates";
+import { costBase, WD, type Key } from "./costBase";
+import { dailyRows } from "./sources";
+import { norms } from "./view";
+import { crewOf } from "./teams";
+import { daysIn } from "./aggregate";
+import { OVERVIEW_FN, perTxn, type Site } from "./overviewMath";
+import { idealDayHeads, shiftSplit, sumSites } from "./planMath";
+import type { FnKey, FnSite } from "./types";
+
+const SITES: Site[] = ["South", "North"];
+const FNS = Object.keys(OVERVIEW_FN) as FnKey[];
+const KEYS: Key[] = [...FNS, "support", "total"];
+const mk = (d: string) => d.slice(0, 7);
+
+export type DodCell = { heads: number | null; idealHeads: number | null; cost: number | null; idealCost: number | null; txn: number | null; perTxn: number | null };
+export type Deploy = { day: string; site: Site; fromDept: string; toDept: string; heads: number };
+export type DodData = { days: string[]; rows: Record<string, Record<Key, DodCell>>; deploys: Deploy[] };
+
+const monthsOf = (from: string, to: string) => { const ms: string[] = []; for (let m = monthStart(from); m <= to; m = addMonths(m, 1)) ms.push(m); return ms; };
+
+/** Ideal heads per function × site × day: that day's projection ÷ units per head + the minimum crew's daily presence (crew × 23 ÷ days in month). */
+async function idealHeadsBy(sites: Site[], from: string, to: string, months: string[]) {
+  const out = new Map<string, number | null>(); // `${fn}|${site}|${day}`
+  await Promise.all(FNS.map(async (fn) => {
+    const [rows, n] = await Promise.all([dailyRows(fn, from, to, sites), norms(fn, months, sites)]);
+    for (const r of rows) {
+      const crew = (crewOf(fn, r.site) ?? 0) * WD / daysIn(r.day);
+      out.set(`${fn}|${r.site}|${r.day}`, idealDayHeads(r.projected, n.uph[`${r.site}|${mk(r.day)}`] ?? null, crew));
+    }
+  }));
+  return out;
+}
+
+/** Actual vs ideal heads and ₹ per function per day. ₹ = heads × the site-month rate (costBase), only on covered days (the Overview's rule). */
+export async function dayOnDay(site: FnSite, from: string, to: string): Promise<DodData> {
+  const sites = site === "Both" ? SITES : [site], months = monthsOf(from, to);
+  // costBase's rate and B2B split read the month through its `to`: run it to month end (or yesterday) so a day matches the Overview's
+  const monthEnd = addDays(addMonths(monthStart(to), 1), -1), yest = addDays(today(), -1);
+  const cbTo = monthEnd < yest ? monthEnd : yest > to ? yest : to;
+  const [cb, ideal, deploys] = await Promise.all([costBase(sites, from, cbTo, months),idealHeadsBy(sites, from, to, months), deploymentsFor(sites, from, to)]);
+  const days: string[] = [], rows: DodData["rows"] = {};
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    days.push(d);
+    const cells = {} as Record<Key, DodCell>;
+    for (const k of KEYS) {
+      const per = sites.map((s) => {
+        const c = cb.at(s, d)[k], rate = cb.monthCost.get(`${s}|${cb.mOf(d)}`)?.rate ?? null, h = cb.costedHeads(k, s, d);
+        const ih = k === "support" || k === "total" ? null : ideal.get(`${k}|${s}|${d}`) ?? null;
+        return { heads: c.heads, txn: c.txn, cost: h == null || rate == null ? null : h * rate, idealHeads: ih, idealCost: ih == null || rate == null ? null : ih * rate };
+      });
+      const sum = (f: (p: (typeof per)[number]) => number | null) => sumSites(per.map(f));
+      const cost = sum((p) => p.cost), txn = sum((p) => p.txn);
+      cells[k] = { heads: sum((p) => p.heads), idealHeads: sum((p) => p.idealHeads), cost, idealCost: sum((p) => p.idealCost), txn, perTxn: perTxn(cost, txn) };
+    }
+    rows[d] = cells;
+  }
+  return { days, rows, deploys };
+}
+
+/** Deployments per day, receiving site and department pair (attendance strings mapped through mp_site_map / mp_func_map). */
+export const deploymentsFor = (sites: Site[], from: string, to: string) =>
+  q<Deploy>(`select d.day::text as day, sm.warehouse as site, coalesce(ff.department, d.from_func) as "fromDept", coalesce(tf.department, d.to_func) as "toDept", sum(d.heads)::float8 as heads
+     from mp_deploy_daily d join mp_site_map sm on sm.site = d.to_site left join mp_func_map ff on ff.func = d.from_func left join mp_func_map tf on tf.func = d.to_func
+     where d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2, 3, 4 order by 1, 2, 3, 4`, [from, to, sites]);
+
+/** Heads needed per department × shift for a site-day: Σ its functions' ideal heads, split by the department's Day / Night mix of present
+ *  heads over the 14 days before. A function without a projection or norm makes its department's need null. */
+export async function planFor(site: Site, day: string): Promise<{ dept: string; shift: "Day" | "Night"; needed: number | null }[]> {
+  const [ideal, mix] = await Promise.all([
+    idealHeadsBy([site], day, day, [monthStart(day)]),
+    q<{ dept: string; shift: string; heads: number }>(`select coalesce(fm.department, d.func) as dept, d.shift, sum(d.heads)::float8 as heads
+       from mp_daily_shift d join mp_site_map sm on sm.site = d.site and sm.warehouse = $1 left join mp_func_map fm on fm.func = d.func
+       where d.day between $2 and $3 group by 1, 2`, [site, addDays(day, -14), addDays(day, -1)]),
+  ]);
+  const depts = [...new Set(FNS.map((f) => OVERVIEW_FN[f].dept))];
+  return depts.flatMap((dept) => {
+    const need = sumSites(FNS.filter((f) => OVERVIEW_FN[f].dept === dept).map((f) => ideal.get(`${f}|${site}|${day}`) ?? null));
+    const h = (s: string) => mix.filter((m) => m.dept === dept && m.shift === s).reduce((a, m) => a + m.heads, 0);
+    const split = need == null ? null : shiftSplit(need, { Day: h("Day"), Night: h("Night") });
+    return (["Day", "Night"] as const).map((shift) => ({ dept, shift, needed: split ? split[shift] : null }));
+  });
+}
