@@ -472,3 +472,4 @@ const ex = excessOver([{ heads: 12, idealHeads: 10, cost: 1200, idealCost: 1000 
 assert.equal(ex.rupees, 0); assert.equal(ex.heads, 0);
 assert.equal(excessOver([{ heads: 1, idealHeads: null, cost: 1, idealCost: null }]), null);
 assert.deepEqual(splitSavings(106194, 106518, 50), { extra: 324, rupees: 16200 });
+assert.deepEqual(excessOver([{ heads: 12, idealHeads: 10, cost: 1200, idealCost: 1000 }, { heads: 11, idealHeads: 10, cost: 1100, idealCost: 1000 }]), { rupees: 300, heads: 1.5 });
