@@ -68,8 +68,8 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
                 {hasIssues && <Row k="Issues" v={num(p.issues)} />}
                 <Row k={`${heads}, actual`} v={num(p.actualHeads)} />
                 <Row k={`${heads}, ideal`} v={num(p.idealHeads)} />
-                {p.avgHeads !== undefined && <Row k="Average day, ideal heads" v={num(p.avgHeads)} />}
-                {p.avgCost !== undefined && <Row k="Average day, ideal ₹" v={inr(p.avgCost)} />}
+                {p.avgHeads !== undefined && <Row k="Ideal on roll, average day" v={num(p.avgHeads)} />}
+                {p.avgCost !== undefined && <Row k="Ideal ₹ for the month, average day" v={inr(p.avgCost)} />}
                 <Row k="₹ / unit" v={r2(p.costPerUnit)} />
                 <Row k="Ideal ₹ / unit" v={r2(p.idealCostPerUnit)} />
                 {hasOverlay && <Row k={overlay!} v={p.overlay == null ? "—" : `${p.overlay.toFixed(0)}%`} />}
