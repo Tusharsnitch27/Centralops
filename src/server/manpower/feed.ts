@@ -219,6 +219,16 @@ export async function pullManpower(trigger: "manual" | "schedule" = "manual", ac
       const o = await fetchJson(new URL("/api/v1/integrations/ot", url).toString(), from, to);
       if (!o.missing) { const n = await saveOt(o.body, from, to); autoNote += ` · ${n} OT rows`; }
     } catch (e) { autoNote += ` · OT not read: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`; }
+    // deployments (people moved to another department for a day) for the same range; own failure never blocks the manpower pull
+    // ponytail: the deployments API allows 31 days per call, so a longer range reads only its last 31 days; chunk it if a longer back-fill is ever needed
+    try {
+      const dFrom = from < minus(to, 30) ? minus(to, 30) : from;
+      const d = await fetchJson(new URL("/api/v1/integrations/deployments", url).toString(), dFrom, to);
+      if (!d.missing) { const n = await saveDeployments(d.body, dFrom, to); autoNote += ` · ${n} deployment rows${dFrom > from ? ` (last 31 days only)` : ""}`; }
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      autoNote += / 404 /.test(m) ? " · deployments endpoint not live" : ` · deployments not read: ${m.slice(0, 160)}`;
+    }
     if (missing.length === days.length) throw new Error(`Manpower capture unavailable for ${missing.length === 1 ? missing[0] : `all ${missing.length} days`} (503) — will retry`);
     const note = `${days.length - missing.length} days · ${written} day × facility × department rows${shape ? ` · ${shape}` : ""}${skipped ? ` · ${skipped} skipped` : ""}${missing.length ? ` · not captured yet: ${missing.join(", ")}` : ""}${autoNote}`;
     await q(`update mp_sync_runs set status = 'ok', rows_read = $2, rows_written = $3, message = $4, finished_at = now() where id = $1`, [run!.id, written + skipped, written, note]);
@@ -254,5 +264,31 @@ async function saveOt(body: unknown, from: string, to: string) {
     await q(`insert into mp_ot_daily (day, site, func, role, shift, approved_hours, pending_hours)
              select * from unnest($1::date[], $2::text[], $3::text[], $4::text[], $5::text[], $6::numeric[], $7::numeric[])`,
       [rows.map((x) => x.day), rows.map((x) => x.site), rows.map((x) => x.func), rows.map((x) => x.role), rows.map((x) => x.shift), rows.map((x) => x.approved), rows.map((x) => x.pending)]);
+  return rows.length;
+}
+
+/** Deployment rows ({ data: [...] }: date, shift, from/to facility + department, headcount, reasons) → mp_deploy_daily; same key summed. */
+export function parseDeployments(body: unknown) {
+  const data = (body as { data?: unknown })?.data;
+  if (!Array.isArray(data)) throw new Error("The deployments API didn't return { data: [...] }");
+  const agg = new Map<string, { day: string; fromSite: string; toSite: string; shift: string; fromFunc: string; toFunc: string; heads: number; reasons: Set<string> }>();
+  for (const r of data as Record<string, unknown>[]) {
+    const x = { day: toDay(r.date) ?? "", fromSite: String(r.from_facility ?? ""), toSite: String(r.to_facility ?? ""), shift: String(r.shift ?? "") || "Unspecified",
+      fromFunc: String(r.from_department ?? ""), toFunc: String(r.to_department ?? ""), heads: Number(r.headcount) || 0 };
+    if (!x.day || !x.fromSite || !x.toSite || !x.fromFunc || !x.toFunc) continue;
+    const rs = Array.isArray(r.reasons) ? r.reasons.map(String).filter(Boolean) : [];
+    const k = [x.day, x.fromSite, x.toSite, x.shift, x.fromFunc, x.toFunc].join("|"), cur = agg.get(k);
+    if (cur) { cur.heads += x.heads; rs.forEach((s) => cur.reasons.add(s)); } else agg.set(k, { ...x, reasons: new Set(rs) });
+  }
+  return [...agg.values()].map((x) => ({ ...x, reasons: [...x.reasons] }));
+}
+async function saveDeployments(body: unknown, from: string, to: string) {
+  const rows = parseDeployments(body).filter((x) => x.day >= from && x.day <= to);
+  await q(`delete from mp_deploy_daily where day between $1 and $2`, [from, to]);
+  // reasons go as one JSON array per row (pg can't bind a text[][] of uneven rows)
+  if (rows.length)
+    await q(`insert into mp_deploy_daily (day, from_site, to_site, shift, from_func, to_func, heads, reasons)
+             select d, fs, ts, sh, ff, tf, h, array(select jsonb_array_elements_text(r)) from unnest($1::date[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::numeric[], $8::jsonb[]) as t(d, fs, ts, sh, ff, tf, h, r)`,
+      [rows.map((x) => x.day), rows.map((x) => x.fromSite), rows.map((x) => x.toSite), rows.map((x) => x.shift), rows.map((x) => x.fromFunc), rows.map((x) => x.toFunc), rows.map((x) => x.heads), rows.map((x) => JSON.stringify(x.reasons))]);
   return rows.length;
 }
