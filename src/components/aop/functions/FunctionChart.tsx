@@ -1,11 +1,12 @@
 "use client";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { num } from "@/lib/format";
+import { inr, num } from "@/lib/format";
 
 /** One chart point, labelled on the server; null = missing (a gap, never 0). */
 export interface FnChartPoint { label: string; projected: number | null; received: number | null; processed: number | null; issues: number | null;
   idealHeads: number | null; actualHeads: number | null; costPerUnit: number | null; idealCostPerUnit: number | null; overlay: number | null;
   /** rulebook scenario only: heads the store orders need, as placed and on rulebook days */
+  avgHeads?: number | null; avgCost?: number | null; // month view: the average day's ideal
   neededAsIs?: number | null; neededRulebook?: number | null; asPlaced?: number | null }
 
 // one hue per meaning, shape inside it (charts.md › Color): volume = blue (bars received, line processed), plan = grey dashed,
@@ -67,6 +68,8 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
                 {hasIssues && <Row k="Issues" v={num(p.issues)} />}
                 <Row k={`${heads}, actual`} v={num(p.actualHeads)} />
                 <Row k={`${heads}, ideal`} v={num(p.idealHeads)} />
+                {p.avgHeads !== undefined && <Row k="Average day, ideal heads" v={num(p.avgHeads)} />}
+                {p.avgCost !== undefined && <Row k="Average day, ideal ₹" v={inr(p.avgCost)} />}
                 <Row k="₹ / unit" v={r2(p.costPerUnit)} />
                 <Row k="Ideal ₹ / unit" v={r2(p.idealCostPerUnit)} />
                 {hasOverlay && <Row k={overlay!} v={p.overlay == null ? "—" : `${p.overlay.toFixed(0)}%`} />}

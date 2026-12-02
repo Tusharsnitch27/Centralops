@@ -6,14 +6,15 @@ import { activeIpps as activeIppsRaw } from "../wcm/daily";
 import { courierOf } from "../wcm/dayCost";
 import { passShare } from "../aop/processingMath";
 import type { Wh } from "../aop/processingTypes";
-import { courierSplit, retimeOrders, scenarioDelta, spans, windowGap, toDayPoints, toMonthPoints, unitShare, type Actuals, type ByMonth } from "./aggregate";
+import { avgDayHeads } from "./planMath";
+import { courierSplit, daysIn, retimeOrders, scenarioDelta, spans, windowGap, toDayPoints, toMonthPoints, unitShare, type Actuals, type ByMonth } from "./aggregate";
 import { unitsPerHead } from "./math";
 import { crewOf } from "./teams";
 import { crossZone, rulebookScenario } from "./retail";
 import { adhocRows, dailyRows, FN, hasRetailReturnDb, inwardEvenMonths, inwardFallbackDays, lastOrderDay, memo, pmonth, sharedTeam, SITES, slaDaily } from "./sources";
 import { asRunTiers, pointers, prepackRoi, type Tier } from "./slaMath";
 import { costBase } from "./costBase";
-import type { Site } from "./overviewMath";
+import { sumAll, type Site } from "./overviewMath";
 const activeIpps = memo(activeIppsRaw);
 import type { DayRow, FnKey, FnMode, FnSite, FunctionView, GapPart, Point } from "./types";
 import { workbookMonthVolumes } from "./workbookHistory";
@@ -131,6 +132,13 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode): Promi
   const adhocDays: ByMonth = {};
   for (const a of adhoc) adhocDays[`${a.site}|${mk(a.month)}`] = (adhocDays[`${a.site}|${mk(a.month)}`] ?? 0) + a.man_days;
   const points = pointsOf(mode, rows, n, from, to);
+  if (mode === "month") for (const p of points) {
+    const m = mk(p.key), per = sites.map((s) => {
+      const h = avgDayHeads(sumN(rawRows.filter((r) => r.site === s && mk(r.day) === m).map((r) => r.projected)), daysIn(`${m}-01`), n.uph[`${s}|${m}`] ?? null), rate = cb.monthCost.get(`${s}|${m}-01`)?.rate ?? null;
+      return { h, c: h == null || rate == null ? null : h * rate };
+    });
+    p.avgHeads = sumAll(per.map((x) => x.h)); p.avgCost = sumAll(per.map((x) => x.c));
+  }
   const { gap, left, dropped, segs } = windowGap(mode, rows, n.uph, n.salary, sites, from, to, { actuals: n.actuals, wd: n.wd, heldUp: fn === "inwards", adhoc: adhocDays, crew: n.crew });
   const win = rows.filter((r) => r.day >= from && r.day <= to);
   let hasWorkbookPlan = false, hasWorkbookOutput = false;

@@ -12,7 +12,9 @@ export interface Point { key: string; projected: number | null; received: number
   idealHeads: number | null; actualHeads: number | null; idealCost: number | null; actualCost: number | null;
   costPerUnit: number | null; idealCostPerUnit: number | null; overlay: number | null;
   /** units the actual ₹ per unit divides by: month = Processing's volume over the days the actual ₹ covers; day = processed */
-  actualUnits: number | null }
+  actualUnits: number | null;
+  /** month view only: the average day's ideal (month projection ÷ calendar days ÷ units per head) and its ₹ at the site-month rate */
+  avgHeads?: number | null; avgCost?: number | null }
 export interface FunctionView { fn: FnKey; site: FnSite; mode: FnMode; points: Point[]; manpowerGap: GapPart[]; logisticsGap: GapPart[] | null;
   summary: string[]; grey: string[];
   /** where cost can come down: SLA, actual ₹, a team at the projected average day, what it would miss, heads by TAT */

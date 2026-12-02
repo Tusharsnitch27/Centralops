@@ -5,15 +5,30 @@ import { OverviewTrend, type TrendPoint } from "@/components/functions/OverviewT
 import { n0, n1, Section } from "@/components/aop/processing/bits";
 import { requireUser } from "@/server/auth";
 import { FN_LABEL, functionsOverview, ROWS, type Agg, type Basis, type Key, type OverviewData } from "@/server/functions/overview";
-import { OVERVIEW_FN, SUPPORT_TXN } from "@/server/functions/overviewMath";
-import type { FnKey } from "@/server/functions/types";
+import { OVERVIEW_FN, SUPPORT_TXN, sumAll, type Site } from "@/server/functions/overviewMath";
+import { dayOnDay, planFor, type DodData } from "@/server/functions/dayOnDay";
+import { fnWindow } from "@/server/functions/view";
+import { DayOnDay, parseDod } from "@/components/functions/DayOnDay";
+import type { FnKey, FnSite } from "@/server/functions/types";
 import { fmtDate, fmtMonth } from "@/lib/dates";
 import { fnHref, parseMode, parseSite } from "@/lib/functions";
 import { inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 export const metadata = { title: "Cost Control · Overview" };
-type SP = { site?: string; mode?: string; cycle?: string };
+type SP = { site?: string; mode?: string; cycle?: string; dod?: string };
+
+/** Needed vs present per department for the latest day with attendance (today has none yet in the morning). */
+async function planLine(d: DodData, site: FnSite) {
+  const day = [...d.days].reverse().find((x) => d.rows[x]!.total.heads != null);
+  if (!day) return null;
+  const sites: Site[] = site === "Both" ? ["South", "North"] : [site];
+  const plans = await Promise.all(sites.map((s) => planFor(s, day)));
+  const depts = [...new Set(Object.values(OVERVIEW_FN).map((f) => f.dept))];
+  return { day, depts: depts.map((dept) => ({ dept,
+    present: sumAll((Object.keys(OVERVIEW_FN) as FnKey[]).filter((f) => OVERVIEW_FN[f].dept === dept).map((f) => d.rows[day]![f].heads)),
+    needed: sumAll(plans.map((p) => sumAll(p.filter((x) => x.dept === dept).map((x) => x.needed)))) })) };
+}
 
 const rs = (x: number | null) => (x == null ? "—" : `₹${x.toFixed(2)}`);
 /** Booked payroll is shown plain; the salary calculation (head-days × salary master ÷ 23) carries a mark, explained under the table. */
@@ -24,7 +39,9 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   await requireUser();
   const sp = await searchParams;
   const site = parseSite(sp.site), mode = parseMode(sp.mode), q = { site, mode, cycle: sp.cycle };
-  const view = await functionsOverview(site, mode);
+  const dod = parseDod(sp.dod), dq = { ...q, dod: sp.dod };
+  const [view, dodData] = await Promise.all([functionsOverview(site, mode), mode === "day" ? (({ from, to }) => dayOnDay(site, from, to))(fnWindow("day")) : null]);
+  const plan = dodData ? await planLine(dodData, site) : null;
   const label = (k: string) => (mode === "day" ? fmtDate(k) : fmtMonth(`${k}-01`));
   const partial = (a: Agg) => a.days < a.of;
   const trend: TrendPoint[] = view.periods.map((p) => ({ label: label(p.key) + (mode === "month" && p.key === view.mtd ? " MTD" : ""), txn: p.cells.total.txn, heads: p.cells.total.heads,
@@ -49,6 +66,14 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
         <Tile label="Manpower cost" value={inr(w.total.cost)} foot={`${w.total.days} covered days · ${basisFoot(w.total.basis)}`}
           hint="Payroll Apr–Oct from the WH payroll sheet (Quess + Keka, before GST); other months the salary calculation (head-days × salary master ÷ 23, no OT). Covered days only." />
       </div>
+
+      {dodData && (
+        <div className="mb-3">
+          <Section open title="Day on day" sub="Heads and cost per function each day against the ideal. A dot on the day marks heads deployed between departments.">
+            <DayOnDay d={dodData} q={dq} mode={dod} plan={plan} />
+          </Section>
+        </div>
+      )}
 
       <div className="card mb-3 px-4 py-3">
         <OverviewTrend data={trend} />
