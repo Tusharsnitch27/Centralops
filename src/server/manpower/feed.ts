@@ -1,5 +1,5 @@
 import "server-only";
-import { one, q } from "../db";
+import { one, q, tx } from "../db";
 import { SOP_CUTOVER } from "../sop/sync";
 import { guessFunc } from "./model";
 import { autoDeployDays } from "../wcm/daily";
@@ -224,7 +224,8 @@ export async function pullManpower(trigger: "manual" | "schedule" = "manual", ac
     try {
       const dFrom = from < minus(to, 30) ? minus(to, 30) : from;
       const d = await fetchJson(new URL("/api/v1/integrations/deployments", url).toString(), dFrom, to);
-      if (!d.missing) { const n = await saveDeployments(d.body, dFrom, to); autoNote += ` · ${n} deployment rows${dFrom > from ? ` (last 31 days only)` : ""}`; }
+      if (d.missing) autoNote += " · deployments not captured";
+      else { const n = await saveDeployments(d.body, dFrom, to); autoNote += ` · ${n} deployment rows${dFrom > from ? ` (last 31 days only)` : ""}`; }
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       autoNote += / 404 /.test(m) ? " · deployments endpoint not live" : ` · deployments not read: ${m.slice(0, 160)}`;
@@ -284,11 +285,14 @@ export function parseDeployments(body: unknown) {
 }
 async function saveDeployments(body: unknown, from: string, to: string) {
   const rows = parseDeployments(body).filter((x) => x.day >= from && x.day <= to);
-  await q(`delete from mp_deploy_daily where day between $1 and $2`, [from, to]);
+  // one transaction: a failed insert must not leave the range emptied
+  await tx(async (t) => {
+  await t.q(`delete from mp_deploy_daily where day between $1 and $2`, [from, to]);
   // reasons go as one JSON array per row (pg can't bind a text[][] of uneven rows)
   if (rows.length)
-    await q(`insert into mp_deploy_daily (day, from_site, to_site, shift, from_func, to_func, heads, reasons)
+    await t.q(`insert into mp_deploy_daily (day, from_site, to_site, shift, from_func, to_func, heads, reasons)
              select d, fs, ts, sh, ff, tf, h, array(select jsonb_array_elements_text(r)) from unnest($1::date[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::numeric[], $8::jsonb[]) as t(d, fs, ts, sh, ff, tf, h, r)`,
       [rows.map((x) => x.day), rows.map((x) => x.fromSite), rows.map((x) => x.toSite), rows.map((x) => x.shift), rows.map((x) => x.fromFunc), rows.map((x) => x.toFunc), rows.map((x) => x.heads), rows.map((x) => JSON.stringify(x.reasons))]);
+  });
   return rows.length;
 }

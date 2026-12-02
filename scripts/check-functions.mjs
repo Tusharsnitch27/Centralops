@@ -473,3 +473,15 @@ assert.equal(ex.rupees, 0); assert.equal(ex.heads, 0);
 assert.equal(excessOver([{ heads: 1, idealHeads: null, cost: 1, idealCost: null }]), null);
 assert.deepEqual(splitSavings(106194, 106518, 50), { extra: 324, rupees: 16200 });
 assert.deepEqual(excessOver([{ heads: 12, idealHeads: 10, cost: 1200, idealCost: 1000 }, { heads: 11, idealHeads: 10, cost: 1100, idealCost: 1000 }]), { rupees: 300, heads: 1.5 });
+
+// Average day on roll (final review): 9,000 a month over 30 days = 300 a day; ÷ 100 per head = 3 on the floor; on roll ⌈300 × 30 ÷ 23 ÷ 100 × 1.1⌉ = 5, + crew 2 = 7
+{
+  const { avgDayIdeal } = await import("../src/server/functions/aggregate.ts");
+  assert.deepEqual(avgDayIdeal(9000, 100, 30, 23, 2, 1000), { heads: 7, cost: (3 + (2 * 23) / 30) * 30 * 1000 }); // floor heads × days × rate = head-days × rate
+  assert.deepEqual(avgDayIdeal(null, 100, 30, 23, 2, 1000), { heads: null, cost: null });
+  assert.equal(avgDayIdeal(9000, 100, 30, 23, 0, null).cost, null);
+  // a pool's excess nets across its functions per day (B2C Forward: Shopify over, Marketplace under)
+  const day = (a, b) => ({ heads: a.heads + b.heads, idealHeads: a.i + b.i, cost: a.cost + b.cost, idealCost: a.ic + b.ic });
+  const pooled = excessOver([day({ heads: 12, i: 10, cost: 1200, ic: 1000 }, { heads: 4, i: 6, cost: 400, ic: 600 })]);
+  assert.deepEqual(pooled, { rupees: 0, heads: 0 });
+}

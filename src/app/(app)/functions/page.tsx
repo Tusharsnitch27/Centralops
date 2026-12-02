@@ -5,12 +5,12 @@ import { OverviewTrend, type TrendPoint } from "@/components/functions/OverviewT
 import { n0, n1, Section } from "@/components/aop/processing/bits";
 import { requireUser } from "@/server/auth";
 import { FN_LABEL, functionsOverview, ROWS, type Agg, type Basis, type Key, type OverviewData } from "@/server/functions/overview";
-import { OVERVIEW_FN, SUPPORT_TXN, sumAll, type Site } from "@/server/functions/overviewMath";
+import { OVERVIEW_FN, SUPPORT_TXN, sumAll } from "@/server/functions/overviewMath";
 import { savingsLevers } from "@/server/functions/levers";
-import { dayOnDay, planFor, type DodData } from "@/server/functions/dayOnDay";
+import { dayOnDay, type DodData } from "@/server/functions/dayOnDay";
 import { fnWindow } from "@/server/functions/view";
 import { DayOnDay, parseDod } from "@/components/functions/DayOnDay";
-import type { FnKey, FnSite } from "@/server/functions/types";
+import type { FnKey } from "@/server/functions/types";
 import { fmtDate, fmtMonth } from "@/lib/dates";
 import { fnHref, parseMode, parseSite } from "@/lib/functions";
 import { inr } from "@/lib/format";
@@ -19,16 +19,14 @@ import { cn } from "@/lib/cn";
 export const metadata = { title: "Cost Control · Overview" };
 type SP = { site?: string; mode?: string; cycle?: string; dod?: string };
 
-/** Needed vs present per department for the latest day with attendance (today has none yet in the morning). */
-async function planLine(d: DodData, site: FnSite) {
+/** Needed vs present per department for the latest day with attendance (today has none yet in the morning), from the day-on-day cells:
+ *  functions sharing a department sum (as planFor), Both = both sites (dayOnDay's). */
+function planLine(d: DodData) {
   const day = [...d.days].reverse().find((x) => d.rows[x]!.total.heads != null);
   if (!day) return null;
-  const sites: Site[] = site === "Both" ? ["South", "North"] : [site];
-  const plans = await Promise.all(sites.map((s) => planFor(s, day)));
-  const depts = [...new Set(Object.values(OVERVIEW_FN).map((f) => f.dept))];
-  return { day, depts: depts.map((dept) => ({ dept,
-    present: sumAll((Object.keys(OVERVIEW_FN) as FnKey[]).filter((f) => OVERVIEW_FN[f].dept === dept).map((f) => d.rows[day]![f].heads)),
-    needed: sumAll(plans.map((p) => sumAll(p.filter((x) => x.dept === dept).map((x) => x.needed)))) })) };
+  const fns = Object.keys(OVERVIEW_FN) as FnKey[], depts = [...new Set(fns.map((f) => OVERVIEW_FN[f].dept))];
+  const sum = (dept: string, k: "heads" | "idealHeads") => sumAll(fns.filter((f) => OVERVIEW_FN[f].dept === dept).map((f) => d.rows[day]![f][k]));
+  return { day, depts: depts.map((dept) => ({ dept, present: sum(dept, "heads"), needed: sum(dept, "idealHeads") })) };
 }
 
 const rs = (x: number | null) => (x == null ? "—" : `₹${x.toFixed(2)}`);
@@ -42,7 +40,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   const site = parseSite(sp.site), mode = parseMode(sp.mode), q = { site, mode, cycle: sp.cycle };
   const dod = parseDod(sp.dod), dq = { ...q, dod: sp.dod };
   const [view, dodData, levers] = await Promise.all([functionsOverview(site, mode), mode === "day" ? (({ from, to }) => dayOnDay(site, from, to))(fnWindow("day")) : null, mode === "day" ? savingsLevers(site) : null]);
-  const plan = dodData ? await planLine(dodData, site) : null;
+  const plan = dodData ? planLine(dodData) : null;
   const label = (k: string) => (mode === "day" ? fmtDate(k) : fmtMonth(`${k}-01`));
   const partial = (a: Agg) => a.days < a.of;
   const trend: TrendPoint[] = view.periods.map((p) => ({ label: label(p.key) + (mode === "month" && p.key === view.mtd ? " MTD" : ""), txn: p.cells.total.txn, heads: p.cells.total.heads,
@@ -197,7 +195,7 @@ function MonthTable({ d }: { d: OverviewData }) {
 function Definitions() {
   return (
     <ul className="list-disc space-y-1 px-4 py-3 pl-9 text-[12.5px] text-ink-2">
-      <li>Ideal: that day's items ÷ units per head (IPP), plus the minimum crew. Tint compares actual with it.</li>
+      <li>Ideal: that day's projected items ÷ units per head (IPP), plus the minimum crew. Tint compares actual with it.</li>
       <li>Heads: people present per day from attendance, each department once. A month is the average over days with attendance.</li>
       <li>B2C Forward heads are split by AOP › Processing channel weights; B2B Forward by each month's workload (items dispatched ÷ units per head).</li>
       <li>Items handled: pieces put away, items dispatched, pieces moved in inventory audits. The total counts an item at every step.</li>

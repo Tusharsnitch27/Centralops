@@ -107,6 +107,14 @@ const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); retu
  */
 export const onRoll = (peak: number | null, uph: number | null, days: number, wd = 23) => idealHeads(peak == null ? null : (peak * days) / wd, uph)?.roll ?? null;
 
+/** The average day's ideal for a site-month, on roll like the month points beside it: month projection ÷ calendar days ÷ units per head, then on roll
+ *  (× days ÷ working days × 1.10) + the minimum crew. ₹ = floor heads (+ crew's daily presence) × days in month × the site-month rate: head-days × rate, a monthly ₹. */
+export function avgDayIdeal(monthProjected: number | null, uph: number | null, days: number, wd: number, crew: number, rate: number | null) {
+  if (!monthProjected || !uph) return { heads: null, cost: null };
+  const avg = monthProjected / days, roll = onRoll(avg, uph, days, wd), floor = idealHeads(avg, uph)?.floor;
+  return { heads: roll == null ? null : roll + crew, cost: floor == null || rate == null ? null : (floor + (crew * wd) / days) * days * rate };
+}
+
 /** Ideal heads per site × month from the month's planned day (planDay: average + PEAK_SHARE of the gap to the peak): on the floor (day view) and on roll (month view, ₹),
  *  plus the site's minimum crew (teams.ts crewOf: roles no IPP sizes) — on roll as is, on the floor as its daily presence (× working days ÷ days in month). */
 function idealBySiteMonth(rows: DayRow[], uph: ByMonth, wd?: ByMonth, crew?: Record<string, number | null>) {

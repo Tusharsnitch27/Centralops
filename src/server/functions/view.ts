@@ -6,8 +6,7 @@ import { activeIpps as activeIppsRaw } from "../wcm/daily";
 import { courierOf } from "../wcm/dayCost";
 import { passShare } from "../aop/processingMath";
 import type { Wh } from "../aop/processingTypes";
-import { avgDayHeads } from "./planMath";
-import { courierSplit, daysIn, retimeOrders, scenarioDelta, spans, windowGap, toDayPoints, toMonthPoints, unitShare, type Actuals, type ByMonth } from "./aggregate";
+import { avgDayIdeal, courierSplit, daysIn, retimeOrders, scenarioDelta, spans, windowGap, toDayPoints, toMonthPoints, unitShare, type Actuals, type ByMonth } from "./aggregate";
 import { unitsPerHead } from "./math";
 import { crewOf } from "./teams";
 import { crossZone, rulebookScenario } from "./retail";
@@ -132,14 +131,6 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode): Promi
   const adhocDays: ByMonth = {};
   for (const a of adhoc) adhocDays[`${a.site}|${mk(a.month)}`] = (adhocDays[`${a.site}|${mk(a.month)}`] ?? 0) + a.man_days;
   const points = pointsOf(mode, rows, n, from, to);
-  if (mode === "month") for (const p of points) {
-    const m = mk(p.key), per = sites.map((s) => {
-      const dim = daysIn(`${m}-01`), base = avgDayHeads(sumN(rawRows.filter((r) => r.site === s && mk(r.day) === m).map((r) => r.projected)), dim, n.uph[`${s}|${m}`] ?? null),
-        h = base == null ? null : base + (n.crew[s] ?? 0) * WD / dim, rate = cb.monthCost.get(`${s}|${m}-01`)?.rate ?? null;
-      return { h, c: h == null || rate == null ? null : h * rate };
-    });
-    p.avgHeads = sumAll(per.map((x) => x.h)); p.avgCost = sumAll(per.map((x) => x.c));
-  }
   const { gap, left, dropped, segs } = windowGap(mode, rows, n.uph, n.salary, sites, from, to, { actuals: n.actuals, wd: n.wd, heldUp: fn === "inwards", adhoc: adhocDays, crew: n.crew });
   const win = rows.filter((r) => r.day >= from && r.day <= to);
   let hasWorkbookPlan = false, hasWorkbookOutput = false;
@@ -148,6 +139,15 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode): Promi
       const history = workbookMonthVolumes(fn, point.key, sites, win);
       if (history.usedProjection) { point.projected = history.projected; hasWorkbookPlan = true; }
       if (history.usedProcessed) { point.processed = history.processed; hasWorkbookOutput = true; }
+    }
+    // average-day ideal: from the point's projection (after the workbook override), split to sites by their share of the daily plan, then on roll
+    for (const p of points) {
+      const m = mk(p.key), dim = daysIn(`${m}-01`), raw = (s: string) => sumN(rawRows.filter((r) => r.site === s && mk(r.day) === m).map((r) => r.projected));
+      const tot = sumN(sites.map(raw)), per = sites.map((s) => {
+        const share = sites.length === 1 ? 1 : tot ? (raw(s) ?? 0) / tot : null;
+        return avgDayIdeal(p.projected == null || share == null ? null : p.projected * share, n.uph[`${s}|${m}`] ?? null, dim, n.wd[`${s}|${m}`] || 23, n.crew[s] ?? 0, cb.monthCost.get(`${s}|${m}-01`)?.rate ?? null);
+      });
+      p.avgHeads = sumAll(per.map((x) => x.heads)); p.avgCost = sumAll(per.map((x) => x.cost));
     }
   }
 
