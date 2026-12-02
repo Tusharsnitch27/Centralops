@@ -59,6 +59,7 @@ import { sql as fnSlaDaily } from "./096_fn_sla_daily";
 import { sql as fnPrepack } from "./097_fn_prepack";
 import { sql as fnSlaAges } from "./098_fn_sla_ages";
 import { sql as mpDeployDaily } from "./099_mp_deploy_daily";
+import { sql as fnOrderType } from "./100_fn_order_type";
 import { sql as ippUnits } from "./081_ipp_units";
 import { sql as logistics } from "./082_logistics";
 import { sql as ippUpdated } from "./083_ipp_updated";
@@ -127,4 +128,5 @@ export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   { version: 97, name: "fn_prepack", sql: fnPrepack },
   { version: 98, name: "fn_sla_ages", sql: fnSlaAges },
   { version: 99, name: "mp_deploy_daily", sql: mpDeployDaily },
+  { version: 100, name: "fn_order_type", sql: fnOrderType },
 ];

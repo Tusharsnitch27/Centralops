@@ -48,3 +48,7 @@ export const FN: Record<FnKey, { label: string; streams: StreamKey[]; processed:
  *  ACCESSORIES 4MAC / 4MBD / 4MCP / 4MHT / 4MSCK / 4MSFC / 4MSFL, BELTS 4MBL0, BAGS BP…, TROLLEY 4MTL0. */
 export const LONG_TAIL = ["SHOES", "PERFUMES", "SUNGLASSES", "ACCESSORIES", "BELTS", "BAGS", "TROLLEY"];
 export const LONG_TAIL_KEY = "(long tail)";
+/** UC ORDER_TYPE → store channel group (Malhar M, 2 Dec 2026). 'FRESH-<category>' variants fold into Fresh (prefix match); anything else, or null, is Other. */
+export const ORDER_TYPE_GROUP: Record<string, string> = { RPL: "Replenishment", FRESH: "Fresh", NSO: "NSO", QCOM: "Qcom" };
+export const ORDER_TYPE_OTHER = "Other";
+export const ORDER_TYPES = ["NSO", "Replenishment", "Fresh", "Qcom", ORDER_TYPE_OTHER];

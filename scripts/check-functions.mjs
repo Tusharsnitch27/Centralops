@@ -456,3 +456,13 @@ console.log("functions rulebook scenario OK");
   assert.equal(planAuth("abc", "abc"), false);                       // no Bearer prefix
   console.log("plan auth OK");
 }
+
+// B2B Retail by order type (Task 7)
+{
+  const { splitByShare } = await import("../src/server/functions/math.ts");
+  const r = splitByShare({ NSO: 25, Fresh: 75 }, 10, 1000);
+  assert.deepEqual(r.map((x) => [x.group, x.share, x.heads, x.rupees, x.perItem]), [["NSO", 0.25, 2.5, 250, 10], ["Fresh", 0.75, 7.5, 750, 10]]);
+  assert.equal(splitByShare({ NSO: 0 }, 10, 1000)[0].share, null);   // no items: "—", never NaN
+  assert.equal(splitByShare({ NSO: 5 }, null, null)[0].heads, null);
+  console.log("order type split OK");
+}

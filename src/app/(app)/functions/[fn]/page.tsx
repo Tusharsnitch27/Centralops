@@ -6,8 +6,9 @@ import { n0, Section } from "@/components/aop/processing/bits";
 import { requireUser } from "@/server/auth";
 import { FN } from "@/server/functions/sources";
 import { fnWindow, functionView } from "@/server/functions/view";
-import { categoryView, type CategoryView } from "@/server/functions/category";
-import type { Cause, FnKey, FnMode, FnSite, GapPart } from "@/server/functions/types";
+import { splitByShare } from "@/server/functions/math";
+import { categoryView, orderTypeView, type CategoryView } from "@/server/functions/category";
+import type { Cause, FnKey, FnMode, FnSite, FunctionView, GapPart } from "@/server/functions/types";
 import type { Pointers } from "@/server/functions/slaMath";
 import { fmtDate, fmtMonth } from "@/lib/dates";
 import { fnHref, fnOfSlug, parseMode, parseSite } from "@/lib/functions";
@@ -35,7 +36,9 @@ export default async function FunctionPage({ params, searchParams }: { params: P
   const rulebook = fn === "b2b_retail" && sp.scenario === "1";
   const q = { site, mode, cycle: sp.cycle, scenario: rulebook ? "1" : undefined };
   // By category needs only the window's months, so it starts with functionView instead of after it
-  const [view, cats] = await Promise.all([functionView(fn, site, mode), categoryView(fn, site, fnWindow(mode).months)]);
+  const wm = fnWindow("month").months; // month-view table: heads and ₹ are the month points
+  const [view, cats, otypes] = await Promise.all([functionView(fn, site, mode), categoryView(fn, site, fnWindow(mode).months),
+    mode === "month" ? orderTypeView(fn, site, wm) : Promise.resolve(null)]);
   const href = (o: { scenario?: string }) => fnHref(fn, { ...q, ...o });
 
   const label = (key: string) => (mode === "day" ? fmtDate(key) : fmtMonth(key));
@@ -77,6 +80,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
         </Section>
         {(view.explain.notes.length > 0 || view.explain.adhoc.length > 0 || view.explain.sharedTeam) && <Explain e={view.explain} />}
         {cats && <Categories c={cats} fn={fn} />}
+        {otypes && <OrderTypes items={otypes} points={view.points} />}
       </div>
     </div>
   );
@@ -204,6 +208,30 @@ function Categories({ c, fn }: { c: CategoryView; fn: FnKey }) {
           ))}</tbody>
         </table>
       )}
+    </Section>
+  );
+}
+
+/** B2B Retail by order type: the window's heads and ₹ (from the month points) split by each order type's share of items dispatched. */
+function OrderTypes({ items, points }: { items: Record<string, Record<string, number>>; points: FunctionView["points"] }) {
+  const months = Object.keys(items), last = months.length > 1 ? months[months.length - 2] : months[0];
+  const inWin = points.filter((p) => items[p.key] || items[p.key.slice(0, 7) + "-01"]);
+  const heads = inWin.filter((p) => p.actualHeads != null), costs = inWin.filter((p) => p.actualCost != null);
+  const win: Record<string, number> = {};
+  for (const m of months) for (const [g, v] of Object.entries(items[m])) win[g] = (win[g] ?? 0) + v;
+  const rows = splitByShare(win, heads.length ? heads.reduce((a, p) => a + p.actualHeads!, 0) / heads.length : null, costs.length ? costs.reduce((a, p) => a + p.actualCost!, 0) : null);
+  return (
+    <Section open title="By order type" sub="Heads and ₹ split by each order type's share of items.">
+      <table className="table-base">
+        <thead><tr><th>Order type</th><th className="text-right">Items · {fmtMonth(last)}</th><th className="text-right">Items · window</th><th className="text-right">Share</th>
+          <th className="text-right">Heads</th><th className="text-right">₹</th><th className="text-right">₹ per item</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.group}><td>{r.group}</td><td className="text-right tabular">{n0(items[last][r.group] ?? 0)}</td><td className="text-right tabular">{n0(r.items)}</td>
+            <td className="text-right tabular">{r.share == null ? "—" : `${(100 * r.share).toFixed(1)} %`}</td>
+            <td className="text-right tabular">{r.heads == null ? "—" : r.heads.toFixed(1)}</td><td className="text-right tabular">{inr(r.rupees)}</td>
+            <td className="text-right tabular">{r.perItem == null ? "—" : `₹${r.perItem.toFixed(2)}`}</td></tr>
+        ))}</tbody>
+      </table>
     </Section>
   );
 }

@@ -2,7 +2,7 @@ import "server-only";
 import { q } from "../db";
 import { FN } from "./sources";
 import { longTailPremium } from "./math";
-import { LONG_TAIL, LONG_TAIL_KEY, type FnKey, type FnSite } from "./types";
+import { LONG_TAIL, LONG_TAIL_KEY, ORDER_TYPES, type FnKey, type FnSite } from "./types";
 
 /** Package groups in lg_b2c_cat (scripts/courier-category.mjs); Winterwear is apparel, shown as a heavier-apparel control. */
 const GROUPS = ["Apparel only", "Winterwear", "Shoes", "Perfume", "Accessories / belts / sunglasses", "Bags / trolley"];
@@ -25,6 +25,19 @@ export interface CategoryView {
    *  over apparel-only at the same courier. Bills carry no site, so this is both sites. */
   courier: { months: string[]; rows: { grp: string; ships: (number | null)[]; perShip: (number | null)[]; kg: (number | null)[] }[];
     premium: (number | null)[]; premiumShips: (number | null)[]; unpriced: number } | null;
+}
+
+/** B2B Retail items by order-type group per month (metric 'order_type'), in ORDER_TYPES order; null where the feed hasn't loaded them. */
+export async function orderTypeView(fn: FnKey, site: FnSite, months: string[]): Promise<Record<string, Record<string, number>> | null> {
+  if (fn !== "b2b_retail") return null;
+  const rows = await q<{ month: string; category: string; value: number }>(
+    `select month::text as month, category, sum(value)::float8 as value from fn_category_month
+      where metric = 'order_type' and stream = 'B2B Retail' and site = any($1::text[]) and month = any($2::date[]) group by 1, 2`,
+    [site === "Both" ? ["South", "North"] : [site], months]);
+  if (!rows.length) return null;
+  const out: Record<string, Record<string, number>> = {};
+  for (const m of months) out[m] = Object.fromEntries(ORDER_TYPES.map((g) => [g, rows.find((r) => r.month === m && r.category === g)?.value ?? 0]));
+  return out;
 }
 
 export async function categoryView(fn: FnKey, site: FnSite, months: string[]): Promise<CategoryView | null> {

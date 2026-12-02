@@ -90,3 +90,16 @@ export function longTailPremium(rows: { courier: string; grp: string; ships: num
   }
   return { rupees, ships, unpriced };
 }
+
+/**
+ * Split a function's heads and ₹ by each group's share of items. ponytail: item share ignores that NSO loads are bigger per package (picks per
+ * item differ); upgrade path: weight by package-level IPPs.
+ */
+export function splitByShare(items: Record<string, number>, heads: number | null, rupees: number | null) {
+  const total = Object.values(items).reduce((a, x) => a + x, 0);
+  return Object.entries(items).map(([group, n]) => {
+    const share = total ? n / total : null;
+    return { group, items: n, share, heads: share == null || heads == null ? null : heads * share, rupees: share == null || rupees == null ? null : rupees * share,
+      perItem: n && share != null && rupees != null ? (rupees * share) / n : null };
+  });
+}
