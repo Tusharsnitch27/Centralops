@@ -141,11 +141,11 @@ export async function bootstrap(rawQ: RunQ) {
     } catch (e) { await rawQ("rollback"); throw e; }
     console.log("[seed] S&OP B2B marketplace + retail plans loaded from the projection sheet");
   }
-  if ((await setting("seed.sop_plan_returns")) !== "v1") {
+  if ((await setting("seed.sop_plan_returns")) !== "v2") {
     await rawQ("begin");
     try {
       await reloadSopReturnsPlan(rawQ);
-      await setSetting("seed.sop_plan_returns", "v1");
+      await setSetting("seed.sop_plan_returns", "v2");
       await rawQ("commit");
     } catch (e) { await rawQ("rollback"); throw e; }
     console.log("[seed] S&OP returns plan (B2C, B2B) loaded from the projection sheet");

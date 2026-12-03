@@ -77,6 +77,17 @@ export async function reloadSopB2cPlan(S: RunQ, which: "items" | "orders") {
              values ('b2c',$1,$2,$3,(select coalesce(max(sort),0)+1 from sop_review_rows where view_key = 'b2c' and period = $1),$4,$5)
              on conflict (view_key, period, row_label) do update set south_plan = excluded.south_plan, north_plan = excluded.north_plan`,
       [m.period, m.label, m.label.startsWith("Shopify") ? null : "Marketplace", Math.round(m.south), Math.round(m.north)]);
+  await deriveB2cReturnsPlan(S);
+}
+
+/** B2C returns plan = 30 % of the month's B2C forward plan, per warehouse (Malhar, 3 Dec 2026: the sheet's returns line ran at 15–25 % of
+ *  forward while actuals run 33–58 %). Every month with a B2C plan gets one; S&OP, Processing and Cost Control all read this row. */
+export const B2C_RETURN_SHARE = 0.3;
+async function deriveB2cReturnsPlan(S: RunQ) {
+  await S(`insert into sop_review_rows (view_key, period, row_label, sort, south_plan, north_plan)
+           select 'returns', period, 'B2C returns', 1, round(sum(coalesce(south_plan, 0)) * $1), round(sum(coalesce(north_plan, 0)) * $1)
+           from sop_review_rows where view_key = 'b2c' group by period having sum(coalesce(south_plan, 0) + coalesce(north_plan, 0)) > 0
+           on conflict (view_key, period, row_label) do update set south_plan = excluded.south_plan, north_plan = excluded.north_plan`, [B2C_RETURN_SHARE]);
 }
 
 /** Retail forward from the projection sheet: day plan per WH, and the review's week rows = those days summed by week of the month. */
@@ -172,7 +183,7 @@ export async function loadSopSheetInputs(S: RunQ) {
   }
 }
 
-/** Returns plan per month from the projection sheet: "B2C returns" and "B2B returns" (stores + marketplaces), South / North. */
+/** Returns plan per month from the projection sheet: "B2B returns" (stores + marketplaces), South / North; "B2C returns" is then 30 % of forward. */
 export async function reloadSopReturnsPlan(S: RunQ) {
   const rows = planReturns.rows as [string, string, number, number][];
   const months = [...new Set(rows.map((r) => r[0]))];
@@ -181,6 +192,7 @@ export async function reloadSopReturnsPlan(S: RunQ) {
     await S(`insert into sop_review_rows (view_key, period, row_label, sort, south_plan, north_plan) values ('returns',$1,$2,$3,$4,$5)
              on conflict (view_key, period, row_label) do update set south_plan = excluded.south_plan, north_plan = excluded.north_plan`,
       [period, label, label.startsWith("B2C") ? 1 : 2, south, north]);
+  await deriveB2cReturnsPlan(S);
 }
 
 /** B2B marketplace monthly plan from the projection sheet. It has no warehouse split, so each channel is split 50/50 South / North. */

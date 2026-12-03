@@ -10,7 +10,7 @@ export const VIEWS: ViewDef[] = [
   { key: "category_inward", title: "Category inward", sub: "Inward plan vs received by week", flow: "inbound", rowLabel: "Week", weekly: true },
   { key: "prepack", title: "Pre-pack", sub: "Pre-pack plan vs actual by week", flow: "inbound", rowLabel: "Week", weekly: true },
   // plan from the projection sheet (monthly); actual = return putaway (B2B = final type B2B / store / retail / SOR)
-  { key: "returns", title: "Returns", sub: "Units returned (putaway) vs plan · B2C, and B2B from stores + marketplaces", flow: "inbound", rowLabel: "Returns" },
+  { key: "returns", title: "Returns", sub: "Units returned (putaway) vs plan · B2C (plan = 30 % of B2C forward), and B2B from stores + marketplaces", flow: "inbound", rowLabel: "Returns" },
   { key: "category_view", title: "Category-wise inward", sub: "Inward by category", flow: "inbound", rowLabel: "Category" },
 ];
 

@@ -258,11 +258,14 @@ export function MonthlyReviewView({ d, daily = [] }: { d: Data; daily?: DailyVie
       <section className="space-y-2">
         <h2 className="label-caps px-1">Capacity</h2>
         {/* how stock is counted — once, for utilisation and the inventory flow below */}
-        <div className="card space-y-1 px-4 py-3 text-[12px] text-ink-3 md:px-5">
+        <details className="card group px-4 py-2.5 text-[12px] text-ink-3 md:px-5">
+          <summary className="cursor-pointer select-none font-medium text-ink-2">How stock is counted</summary>
+          <div className="mt-2 space-y-1">
           <p><b className="font-semibold text-ink">Stock</b> = <span className="font-mono text-[11.5px] text-ink-2">INVENTORY + Inventory Blocked + Not Found + Bad Inventory + Putaway Pending</span> <span className="text-ink-4">(Putback Pending and Pending Inventory Assessment not counted)</span></p>
           <p><b className="font-semibold text-ink">Bin space utilisation</b> = stock of warehouse categories ÷ bin space (warehouse) capacity · <b className="font-semibold text-ink">Floor space utilisation</b> = (pre-pack stock in pieces — PP4 = 4 — + non-apparel stock) ÷ floor space capacity</p>
           <p><b className="font-semibold text-ink">Inventory flow</b> · opening = stock on the last day before the month, closing = stock on the last day in it (both areas) · inward = category putaway + return putaway · outward = B2C + B2B marketplace + store dispatch · capacity = bin space + floor space, each also on its own line</p>
-        </div>
+          </div>
+        </details>
         <Collapsible id="sop:wh" icon={<Warehouse size={15} />} title="Warehouse utilisation" sub="South (BLR) · North (GGN) · space used = good + bad + blocked + not found + putaway pending, vs capacity, by month"
           summary={<>
             {whTotal && <span className="flex items-center gap-1.5 text-ink-3">Total <span className="font-semibold text-ink tabular">{pc(whTotal.util)}</span><span className="text-ink-4">· {mon(whTotal.period)}</span></span>}
@@ -449,32 +452,53 @@ function ReturnsTable({ rows }: { rows: ReturnsRow[] }) {
   );
 }
 
-/** Overall plan vs actual by flow: plan, actual, deviation and forecast accuracy (Total / South / North). */
+/** Overall plan vs actual by flow: a tile per flow, then plan, actual and accuracy for Total, South and North. */
+const accTone = (a: number) => (a >= 0.9 ? "text-ok" : a >= 0.75 ? "text-warn" : "text-bad");
+const Acc = ({ a, strong }: { a: number | null; strong?: boolean }) => (a == null ? <span className="text-ink-4">—</span>
+  : <span className={cn("tabular", strong && "font-semibold", accTone(a))}>{pc(a)}</span>);
+const awaiting = (r: OverallRow) => (r.fta ?? r.ta) === 0 && (r.ftp ?? r.tp) > 0;
+
+function FlowTile({ r, mtd }: { r: OverallRow; mtd: boolean }) {
+  const wait = awaiting(r);
+  return (
+    <div className="card p-4">
+      <div className="flex items-center justify-between text-[12px] font-medium text-ink-3"><span>{r.label}</span><span>{mtd ? "MTD accuracy" : "Accuracy"}</span></div>
+      <div className={cn("mt-2 text-[26px] font-semibold leading-none tracking-[-0.02em] tabular", r.acc == null || wait ? "text-ink-4" : accTone(r.acc))}>{wait ? "—" : pc(r.acc)}</div>
+      <div className="mt-2 text-[12px] text-ink-3">{wait ? "Awaiting actuals" : <>Actual <b className="font-semibold tabular text-ink">{fmt(r.ta)}</b> of <b className="font-semibold tabular text-ink">{fmt(r.tp)}</b>
+        {r.devPct != null && <span className={cn("ml-1.5 tabular", Math.abs(r.devPct) > 0.2 ? "font-semibold text-bad" : "text-ink-3")}>{r.devPct > 0 ? "+" : ""}{Math.round(r.devPct * 100)}%</span>}</>}</div>
+      <div className="mt-2.5 flex gap-4 border-t border-line pt-2 text-[12px] text-ink-3">
+        <span>South <Acc a={wait ? null : r.sAcc} strong /></span><span>North <Acc a={wait ? null : r.nAcc} strong /></span>
+      </div>
+    </div>
+  );
+}
+
 function OverallAccuracy({ rows, label, mtd }: { rows: OverallRow[]; label: string; mtd?: { through: number; days: number } | null }) {
   if (!rows.length) return null;
   const left = mtd ? Math.max(1, mtd.days - mtd.through) : 0;
-  const cols = mtd ? 12 : 8;
-  const accCell = (a: number | null, strong?: boolean) => {
-    if (a == null) return <span className="text-ink-4">—</span>;
-    const tone = a >= 0.9 ? "bg-ok" : a >= 0.75 ? "bg-warn" : "bg-bad";
-    return (
-      <span className="flex items-center justify-end gap-2">
-        {strong && <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:block"><span className={cn("block h-full rounded-full", tone)} style={{ width: `${Math.round(a * 100)}%` }} /></span>}
-        <span className={cn("tabular", strong ? "font-semibold" : "", a >= 0.9 ? "text-ok" : a >= 0.75 ? "text-warn" : "text-bad")}>{pc(a)}</span>
-      </span>
-    );
-  };
+  const totalCols = mtd ? 5 : 4, cols = 1 + totalCols + 6 + (mtd ? 3 : 0);
+  const G = "border-l border-line";
   const groups = ["Inwards", "Outwards", "Returns"] as const;
   return (
     <section className="space-y-2">
       <h2 className="label-caps px-1">Overall accuracy · {label}</h2>
+      <div className="grid gap-3 sm:grid-cols-3">{rows.filter((r) => r.kind === "subtotal").map((r) => <FlowTile key={r.key} r={r} mtd={!!mtd} />)}</div>
       <div className="card overflow-x-auto">
-        <table className="table-base min-w-[860px]">
-          <thead><tr>
-            <th>Flow</th>{mtd && <th className="text-right">Month plan</th>}<th className="text-right">{mtd ? `MTD plan · 1–${mtd.through}` : "Plan"}</th><th className="text-right">{mtd ? "MTD actual" : "Actual"}</th><th className="text-right">Deviation</th><th className="text-right">Deviation %</th>
-            <th className="text-right">{mtd ? "MTD accuracy" : "Accuracy"}</th><th className="text-right">South acc.</th><th className="text-right">North acc.</th>
-            {mtd && <><th className="text-right">% of month</th><th className="text-right">Balance to go</th><th className="text-right">Needed / day</th></>}
-          </tr></thead>
+        <table className="table-base min-w-[1040px]">
+          <thead>
+            <tr><th />
+              <th colSpan={totalCols} className="text-center">Total</th>
+              <th colSpan={3} className={cn("text-center", G)}>South</th>
+              <th colSpan={3} className={cn("text-center", G)}>North</th>
+              {mtd && <th colSpan={3} className={cn("text-center", G)}>Rest of month</th>}
+            </tr>
+            <tr><th>Flow</th>
+              {mtd && <th className="text-right">Month plan</th>}
+              <th className="text-right">{mtd ? `Plan 1–${mtd.through}` : "Plan"}</th><th className="text-right">Actual</th><th className="text-right">Dev %</th><th className="text-right">Accuracy</th>
+              {["South", "North"].map((w) => <Fragment key={w}><th className={cn("text-right", G)}>Plan</th><th className="text-right">Actual</th><th className="text-right">Accuracy</th></Fragment>)}
+              {mtd && <><th className={cn("text-right", G)}>% of month</th><th className="text-right">Balance</th><th className="text-right">Needed / day</th></>}
+            </tr>
+          </thead>
           {groups.map((g) => {
             const rs = rows.filter((r) => r.flow === g);
             if (!rs.length) return null;
@@ -486,26 +510,25 @@ function OverallAccuracy({ rows, label, mtd }: { rows: OverallRow[]; label: stri
                     <td className={cn(r.kind ? "font-semibold" : r.subset ? "pl-8 text-ink-3" : "pl-5")}>{r.label}{r.noMtd && <span className="ml-1.5 text-[11px] font-normal text-ink-4">month plan only</span>}</td>
                     {mtd && <td className="text-right tabular text-ink-3">{fmt(r.ftp ?? r.tp)}</td>}
                     <td className="text-right tabular">{r.noMtd ? <span className="text-ink-4">—</span> : fmt(r.tp)}</td>
-                    {(r.fta ?? r.ta) === 0 && (r.ftp ?? r.tp) > 0 ? (
+                    {awaiting(r) ? (
                       // Sep onwards comes from Snowflake: no feed yet is not a −100% miss
                       <td colSpan={cols - (mtd ? 3 : 2)} className="text-right text-[12px] text-ink-4">Awaiting Snowflake actuals{r.key === "liquidation" ? " — Malhar uploads gatepass actuals (Inputs)" : ""}</td>
                     ) : (<>
-                    <td className="text-right tabular">{fmt(r.noMtd ? (r.fta ?? r.ta) : r.ta)}</td>
-                    {r.noMtd ? <td colSpan={5} className="text-right text-[11.5px] text-ink-4">planned for the month — any day</td> : (<>
-                    <td className={cn("text-right tabular", r.dev < 0 ? "text-bad" : r.dev > 0 ? "text-warn" : "text-ink-3")}>{r.dev > 0 ? "+" : r.dev < 0 ? "−" : ""}{fmt(Math.abs(r.dev))}</td>
-                    <td className={cn("text-right tabular", r.devPct == null ? "text-ink-4" : Math.abs(r.devPct) > 0.2 ? "font-semibold text-bad" : "text-ink-2")}>{r.devPct == null ? "—" : `${r.devPct > 0 ? "+" : ""}${Math.round(r.devPct * 100)}%`}</td>
-                    <td className="text-right">{accCell(r.acc, true)}</td>
-                    <td className="text-right">{accCell(r.sAcc)}</td>
-                    <td className="text-right">{accCell(r.nAcc)}</td>
-                    </>)}
-                    {mtd && (() => {
-                      const full = r.ftp ?? r.tp, got = r.fta ?? r.ta, bal = full - got, share = full > 0 ? got / full : null;
-                      return (<>
-                        <td className="text-right tabular">{share == null ? "—" : <span className={cn(share >= mtd.through / mtd.days * 0.8 ? "text-ink-2" : "text-bad")}>{pc(share)}</span>}<span className="ml-1 text-[11px] text-ink-4">/ {pc(mtd.through / mtd.days)}</span></td>
-                        <td className="text-right tabular">{bal > 0 ? fmt(bal) : <span className="text-ok">done</span>}</td>
-                        <td className="text-right tabular text-ink-2">{bal > 0 ? fmt(bal / left) : "—"}</td>
-                      </>);
-                    })()}
+                      <td className="text-right tabular">{fmt(r.noMtd ? (r.fta ?? r.ta) : r.ta)}</td>
+                      {r.noMtd ? <td colSpan={8} className="text-right text-[11.5px] text-ink-4">planned for the month — any day</td> : (<>
+                        <td className={cn("text-right tabular", r.devPct == null ? "text-ink-4" : Math.abs(r.devPct) > 0.2 ? "font-semibold text-bad" : "text-ink-2")}>{r.devPct == null ? "—" : `${r.devPct > 0 ? "+" : ""}${Math.round(r.devPct * 100)}%`}</td>
+                        <td className="text-right"><Acc a={r.acc} strong /></td>
+                        <td className={cn("text-right tabular text-ink-3", G)}>{fmt(r.sp)}</td><td className="text-right tabular">{fmt(r.sa)}</td><td className="text-right"><Acc a={r.sAcc} /></td>
+                        <td className={cn("text-right tabular text-ink-3", G)}>{fmt(r.np)}</td><td className="text-right tabular">{fmt(r.na)}</td><td className="text-right"><Acc a={r.nAcc} /></td>
+                      </>)}
+                      {mtd && (() => {
+                        const full = r.ftp ?? r.tp, got = r.fta ?? r.ta, bal = full - got, share = full > 0 ? got / full : null;
+                        return (<>
+                          <td className={cn("text-right tabular", G)}>{share == null ? "—" : <span className={cn(share >= (mtd.through / mtd.days) * 0.8 ? "text-ink-2" : "text-bad")}>{pc(share)}</span>}</td>
+                          <td className="text-right tabular">{bal > 0 ? fmt(bal) : <span className="text-ok">done</span>}</td>
+                          <td className="text-right tabular text-ink-2">{bal > 0 ? fmt(bal / left) : "—"}</td>
+                        </>);
+                      })()}
                     </>)}
                   </tr>
                 ))}
@@ -513,9 +536,9 @@ function OverallAccuracy({ rows, label, mtd }: { rows: OverallRow[]; label: stri
             );
           })}
         </table>
-        <p className="border-t border-line px-3 py-2 text-[11.5px] text-ink-4">{mtd
-          ? <>Month to date (1–{mtd.through} of {mtd.days}): actuals are judged against the MTD plan — the plan through the same day (day plans to date; weekly plans for the days gone; returns pro rata). % of month = achieved ÷ month plan, against {pc(mtd.through / mtd.days)} of days gone · Balance = month plan − achieved · Needed / day over the {left} days left. B2B marketplace is planned for the month (any day), so it has no MTD plan; totals&apos; MTD figures leave it out. Pre-pack is part of category inward, so Total inwards counts it once.</>
-          : <>Accuracy = 1 − |actual − plan| ÷ plan. Deviation + means more than planned, − means less. Pre-pack is part of category inward, so Total inwards counts it once. Detailed views follow below.</>}</p>
+        <p className="border-t border-line px-3 py-2 text-[11.5px] text-ink-4">Accuracy = 1 − |actual − plan| ÷ plan · Dev % + is above plan{mtd
+          ? <> · Plan 1–{mtd.through} is the plan through the last day with actuals; % of month is against {pc(mtd.through / mtd.days)} of days gone · B2B marketplace has a month plan only</>
+          : <> · Pre-pack sits inside category inward and is counted once</>}.</p>
       </div>
     </section>
   );
