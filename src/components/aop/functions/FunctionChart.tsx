@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { inr, num } from "@/lib/format";
+import { heads as hc, inr, num } from "@/lib/format";
 
 /** One chart point, labelled on the server; null = missing (a gap, never 0). */
 export interface FnChartPoint { label: string; projected: number | null; received: number | null; processed: number | null; issues: number | null;
@@ -67,9 +67,9 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
                 <Row k={received} v={num(p.received)} />
                 <Row k="Processed" v={num(p.processed)} />
                 {hasIssues && <Row k="Issues" v={num(p.issues)} />}
-                <Row k={`${heads}, actual`} v={num(p.actualHeads)} />
-                <Row k={`${heads}, ideal`} v={num(p.idealHeads)} />
-                {p.avgHeads !== undefined && <Row k="Ideal on roll, average day" v={num(p.avgHeads)} />}
+                <Row k={`${heads}, actual`} v={hc(p.actualHeads)} />
+                <Row k={`${heads}, ideal`} v={hc(p.idealHeads)} />
+                {p.avgHeads !== undefined && <Row k="Ideal on roll, average day" v={hc(p.avgHeads)} />}
                 {p.avgCost !== undefined && <Row k="Ideal ₹ for the month, average day" v={inr(p.avgCost)} />}
                 <Row k="₹ / unit" v={r2(p.costPerUnit)} />
                 <Row k="Ideal ₹ / unit" v={r2(p.idealCostPerUnit)} />
@@ -120,8 +120,8 @@ function ScenarioChart({ data, height }: { data: FnChartPoint[]; height: number 
                 <div className="mb-1 font-medium text-ink">{p.label}</div>
                 <Row k="Store orders on rulebook days" v={num(p.received)} />
                 <Row k="Store orders as placed" v={num(p.asPlaced ?? null)} />
-                <Row k="Heads needed, on rulebook days" v={num(p.neededRulebook ?? null)} />
-                <Row k="Heads needed, as placed" v={num(p.neededAsIs ?? null)} />
+                <Row k="Heads needed, on rulebook days" v={hc(p.neededRulebook)} />
+                <Row k="Heads needed, as placed" v={hc(p.neededAsIs)} />
               </div>
             );
           }} />
@@ -160,10 +160,10 @@ function FunctionTable({ data, heads, received, overlay, periodLabel }: ChartPro
   type R = { k: string; f: (d: FnChartPoint) => number | null | undefined; fmt?: (v: number | null) => string; total?: boolean };
   const rows: R[] = (scen
     ? ([{ k: "Store orders on rulebook days", f: (d) => d.received, total: true }, { k: "Store orders as placed", f: (d) => d.asPlaced, total: true },
-      { k: "Heads needed, on rulebook days", f: (d) => d.neededRulebook }, { k: "Heads needed, as placed", f: (d) => d.neededAsIs }] as R[])
+      { k: "Heads needed, on rulebook days", f: (d) => d.neededRulebook, fmt: hc }, { k: "Heads needed, as placed", f: (d) => d.neededAsIs, fmt: hc }] as R[])
     : [{ k: "Projected", f: (d) => d.projected, total: true }, { k: received, f: (d) => d.received, total: true }, { k: "Processed", f: (d) => d.processed, total: true },
-      { k: "Issues", f: (d) => d.issues, total: true }, { k: `${heads}, actual`, f: (d) => d.actualHeads }, { k: `${heads}, ideal`, f: (d) => d.idealHeads },
-      { k: "Ideal on roll, average day", f: (d) => d.avgHeads }, { k: "Ideal ₹ for the month, average day", f: (d) => d.avgCost, fmt: inr },
+      { k: "Issues", f: (d) => d.issues, total: true }, { k: `${heads}, actual`, f: (d) => d.actualHeads, fmt: hc }, { k: `${heads}, ideal`, f: (d) => d.idealHeads, fmt: hc },
+      { k: "Ideal on roll, average day", f: (d) => d.avgHeads, fmt: hc }, { k: "Ideal ₹ for the month, average day", f: (d) => d.avgCost, fmt: inr },
       { k: "₹ / unit", f: (d) => d.costPerUnit, fmt: r2 }, { k: "Ideal ₹ / unit", f: (d) => d.idealCostPerUnit, fmt: r2 },
       ...(overlay ? [{ k: overlay, f: (d: FnChartPoint) => d.overlay, fmt: pct }] : [])] as R[]).filter((r) => has(r.f));
   const sum = (r: R) => { const xs = data.map(r.f).filter((v): v is number => v != null); return xs.length ? xs.reduce((a, x) => a + x, 0) : null; };

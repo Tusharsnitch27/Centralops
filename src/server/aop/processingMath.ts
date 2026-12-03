@@ -119,10 +119,10 @@ export function ruleSplit(wh: Wh, lines: PLine[], heads: Map<string, number>) {
     if (!ls.length) continue;
     const streams = [...new Set(ls.map((l) => l.stream))];
     const vol = (st: StreamKey) => Math.max(0, ...ls.filter((l) => l.stream === st).map((l) => l.volume ?? 0));
-    // B2B Forward works Retail and Marketplace as one team (Malhar, 25 Nov 2026): split by the month's workload — volume × Σ pass ÷ IPP over the
+    // B2B Forward (Retail + Marketplace) and B2C Forward (Shopify + Marketplace, 3 Dec 2026) each work as one team: split by the month's workload — volume × Σ pass ÷ IPP over the
     // stream's stages (head-days of work) — when both streams have volume and norms; else the fixed channel weights below
     const work = (st: StreamKey) => vol(st) * ls.filter((l) => l.stream === st && l.target).reduce((a, l) => a + passShare(l.process) / l.target!, 0);
-    const byWork = dept === "B2B Forward" && streams.length > 1 && streams.every((st) => work(st) > 0);
+    const byWork = (dept === "B2B Forward" || dept === "B2C Forward") && streams.length > 1 && streams.every((st) => work(st) > 0);
     const w = (st: StreamKey) => byWork ? work(st) : dept === "B2B Return" ? (/retail/i.test(st) ? 1 : 0)
       : dept === "B2C Return" ? (streams.some((x) => vol(x) > 0) ? vol(st) : ALLOC[wh][/shopify/i.test(st) ? "B2C Shopify" : "B2C Marketplace"] ?? 1)
       : ALLOC[wh][st] ?? 1;

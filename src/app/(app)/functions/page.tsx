@@ -13,7 +13,7 @@ import { DayOnDay, parseDod } from "@/components/functions/DayOnDay";
 import type { FnKey } from "@/server/functions/types";
 import { fmtDate, fmtMonth } from "@/lib/dates";
 import { dayRange, fnHref, parseMode, parseSite } from "@/lib/functions";
-import { inr } from "@/lib/format";
+import { heads as hc, inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 export const metadata = { title: "Cost Control · Overview" };
@@ -29,6 +29,17 @@ function planLine(d: DodData) {
   return { day, depts: depts.map((dept) => ({ dept, present: sum(dept, "heads"), needed: sum(dept, "idealHeads") })) };
 }
 
+/** Ideal per function over the window, from the projections: heads a day = Σ that day's ideal ÷ days with one; ₹ per item = Σ ideal ₹ ÷ Σ
+ *  projected items over days that have both. */
+type Ideal = { heads: number | null; perItem: number | null };
+function idealBy(d: DodData): Partial<Record<Key, Ideal>> {
+  return Object.fromEntries((Object.keys(OVERVIEW_FN) as FnKey[]).map((fn) => {
+    const cs = d.days.map((x) => d.rows[x]![fn]), hs = cs.filter((c) => c.idealHeads != null), both = cs.filter((c) => c.idealCost != null && c.projected);
+    const items = both.reduce((a, c) => a + c.projected!, 0);
+    return [fn, { heads: hs.length ? hs.reduce((a, c) => a + c.idealHeads!, 0) / hs.length : null, perItem: items ? both.reduce((a, c) => a + c.idealCost!, 0) / items : null }];
+  }));
+}
+
 const rs = (x: number | null) => (x == null ? "—" : `₹${x.toFixed(2)}`);
 /** Booked payroll is shown plain; the salary calculation (head-days × salary master ÷ 23) carries a mark, explained under the table. */
 const Mark = ({ b }: { b: Basis | null }) => (b === "calculated" || b === "mixed" ? <span className="ml-0.5 text-warn" title={b === "calculated" ? "salary calculation (no booked payroll)" : "part booked payroll, part salary calculation"}>*</span> : null);
@@ -40,7 +51,9 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   const site = parseSite(sp.site), mode = parseMode(sp.mode), range = mode === "day" ? dayRange(sp.from, sp.to) : undefined;
   const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to };
   const dod = parseDod(sp.dod), dq = { ...q, dod: sp.dod };
-  const [view, dodData, levers] = await Promise.all([functionsOverview(site, mode, range), range ? (({ from, to }) => dayOnDay(site, from, to))(fnWindow("day", range)) : null, mode === "day" ? savingsLevers(site) : null]);
+  const win = fnWindow(mode, range);
+  const [view, daily, levers] = await Promise.all([functionsOverview(site, mode, range), dayOnDay(site, win.from, win.to), mode === "day" ? savingsLevers(site) : null]);
+  const dodData = range ? daily : null, ideal = idealBy(daily);
   const plan = dodData ? planLine(dodData) : null;
   const label = (k: string) => (mode === "day" ? fmtDate(k) : fmtMonth(`${k}-01`));
   const partial = (a: Agg) => a.days < a.of;
@@ -55,7 +68,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
         subtitle={mode === "day" ? `${fmtDate(view.from)} to ${fmtDate(view.to)}` : `Financial year to ${fmtDate(view.to)}`} />
 
       <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Tile label="Heads worked" value={n0(w.total.heads)} foot={`a day on average · ${n0(w.total.headDays)} head-days`}
+        <Tile label="Heads worked" value={hc(w.total.heads)} foot={`a day on average · ${n0(w.total.headDays)} head-days`}
           hint="People present per day, averaged over days with attendance." />
         <Tile label="Items handled" value={n0(w.total.txn)} foot={partial(w.total) ? `${w.total.days} of ${w.total.of} days covered` : "put away, dispatched and moved"}
           tone={partial(w.total) ? "warn" : undefined} hint="Pieces put away, items dispatched and pieces moved in audits. Counted at every activity." />
@@ -75,6 +88,12 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
         </div>
       )}
 
+      <div className="mb-3"><FunctionTable d={view} q={q} ideal={ideal} /></div>
+
+      <div className="card mb-3 px-4 py-3">
+        <OverviewTrend data={trend} />
+      </div>
+
       {levers && (
         <div className="mb-3">
           <Section open title="Where to save" sub="Last full month">
@@ -91,12 +110,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
         </div>
       )}
 
-      <div className="card mb-3 px-4 py-3">
-        <OverviewTrend data={trend} />
-      </div>
-
       <div className="space-y-3">
-        <FunctionTable d={view} q={q} />
         {mode === "month" && <MonthTable d={view} />}
         <Section title="How these are counted">
           <Definitions />
@@ -119,7 +133,7 @@ function Tile({ label, value, foot, hint, tone }: { label: string; value: string
 const Cov = ({ a }: { a: Agg }) => <span className={cn("tabular", a.days < a.of ? "text-warn" : "text-ink-3")}>{a.days < a.of ? `${a.days} / ${a.of} days` : "full"}</span>;
 
 /** One row per function, then support and the warehouse total; each function opens its page with the filters carried across. */
-function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>[1] }) {
+function FunctionTable({ d, q, ideal }: { d: OverviewData; q: Parameters<typeof fnHref>[1]; ideal: Partial<Record<Key, Ideal>> }) {
   const row = (k: Key) => {
     const a = d.window[k], fn = k === "support" || k === "total" ? null : (k as FnKey);
     const perHeadDay = a.txn != null && a.headDays ? a.txn / a.headDays : null;
@@ -131,13 +145,15 @@ function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>
           {k === "support" && <span className="block text-[11px] text-ink-4">{SUPPORT_TXN.unit}</span>}
           {k === "total" && <span className="block text-[11px] font-normal text-ink-4">items handled, every activity</span>}
         </td>
-        <td className="text-right tabular">{n1(a.heads)}</td>
+        <td className="text-right tabular">{hc(a.heads)}</td>
+        <td className="text-right tabular text-ink-3">{fn ? hc(ideal[k]?.heads) : ""}</td>
         <td className="text-right tabular">{n0(a.headDays)}</td>
         <td className="text-right tabular">{n0(a.txn)}</td>
         <td className="text-right tabular" title={fn ? OVERVIEW_FN[fn].units.unit : undefined}>{k === "support" || k === "total" ? "—" : n0(a.units)}</td>
         <td className="text-right tabular">{n1(perHeadDay)}</td>
         <td className="text-right tabular">{inr(a.cost)}<Mark b={a.basis} /></td>
         <td className="text-right tabular">{rs(a.perTxn)}</td>
+        <td className="text-right tabular text-ink-3">{fn ? rs(ideal[k]?.perItem ?? null) : ""}</td>
         <td className="text-right"><Cov a={a} /></td>
         <td className="text-right tabular" title={fn ? undefined : "SLA is per function"}>{a.sla == null ? "—" : `${a.sla.toFixed(1)} %`}</td>
       </tr>
@@ -146,17 +162,16 @@ function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>
   return (
     <Section open title="By function">
       <div className="overflow-x-auto">
-        <table className="table-base min-w-[940px]">
-          <thead><tr><th>Function · counts</th><th className="text-right">Heads a day</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th>
-            <th className="text-right" title="Packages dispatched / putaway lines">Packages / lines</th><th className="text-right">Items / head-day</th><th className="text-right">Cost</th><th className="text-right">₹ per item</th><th className="text-right">Coverage</th>
+        <table className="table-base min-w-[1080px]">
+          <thead><tr><th>Function · counts</th><th className="text-right">Heads a day</th><th className="text-right" title="Projected items ÷ units per head, plus the minimum crew">Ideal heads</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th>
+            <th className="text-right" title="Packages dispatched / putaway lines">Packages / lines</th><th className="text-right">Items / head-day</th><th className="text-right">Cost</th><th className="text-right">₹ per item</th><th className="text-right" title="Ideal ₹ ÷ projected items">Ideal ₹ per item</th><th className="text-right">Coverage</th>
             <th className="text-right" title="Share on time against each function's SLA. B2B Marketplace has none.">SLA</th></tr></thead>
           <tbody>{ROWS.map(row)}</tbody>
         </table>
       </div>
       <div className="space-y-0.5 border-t border-line px-4 py-2.5 text-[12px] text-ink-3">
         {d.pools.map((p) => (
-          <p key={p.dept}><span className="font-medium text-ink-2">{p.dept}</span> {n1(p.heads)} heads a day, shared: {p.parts.map((x) => `${FN_LABEL(x.fn)} ${n1(x.heads)}`).join(" + ")}
-            {p.dept === "B2B Forward" ? ", split by monthly workload." : ", split by channel weights."}</p>
+          <p key={p.dept}><span className="font-medium text-ink-2">{p.dept}</span> {hc(p.heads)} heads a day, shared: {p.parts.map((x) => `${FN_LABEL(x.fn)} ${hc(x.heads)}`).join(" + ")}, split by monthly volume.</p>
         ))}
         <p><span className="text-warn">*</span> salary calculation, payroll not booked</p>
       </div>
@@ -177,7 +192,7 @@ function MonthTable({ d }: { d: OverviewData }) {
             return (
               <tr key={p.key}>
                 <td>{fmtMonth(`${p.key}-01`)}{p.key === d.mtd && <span className="ml-2 rounded bg-warn-soft px-1.5 text-[11px] font-medium text-warn">MTD</span>}</td>
-                <td className="text-right tabular">{n1(t.heads)}</td>
+                <td className="text-right tabular">{hc(t.heads)}</td>
                 <td className="text-right tabular">{n0(t.headDays)}</td>
                 <td className="text-right tabular">{n0(t.txn)}</td>
                 <td className="text-right tabular">{inr(t.cost)}<Mark b={t.basis} /></td>
@@ -198,7 +213,9 @@ function Definitions() {
     <ul className="list-disc space-y-1 px-4 py-3 pl-9 text-[12.5px] text-ink-2">
       <li>Ideal: that day's projected items ÷ units per head (IPP), plus the minimum crew. Tint compares actual with it.</li>
       <li>Heads: people present per day from attendance, each department once. A month is the average over days with attendance.</li>
-      <li>B2C Forward heads are split by AOP › Processing channel weights; B2B Forward by each month's workload (items dispatched ÷ units per head).</li>
+      <li>B2C and B2B Forward heads are split between channels by each month's volume (items dispatched ÷ units per head).</li>
+      <li>Heads are whole people, rounded up.</li>
+      <li>Ideal ₹ per item: ideal heads (projected items ÷ units per head, plus the minimum crew) × the day's rate, ÷ projected items.</li>
       <li>Items handled: pieces put away, items dispatched, pieces moved in inventory audits. The total counts an item at every step.</li>
       <li>Packages / lines: UC packages dispatched; putaway lines (one SKU into one bin).</li>
       <li>Manpower cost: WH payroll sheet (Quess + Keka, before GST) where it has the month, else Cost Master, else salary calculation (head-days × salary master ÷ 23, no OT), marked *.</li>

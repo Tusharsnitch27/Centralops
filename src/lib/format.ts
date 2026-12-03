@@ -27,6 +27,8 @@ export function num(v: number | null | undefined, opts: { sign?: boolean } = {})
   if (a >= 1e4) return `${sign}${inr1.format(a / 1e3)}K`;
   return `${sign}${inr0.format(Math.round(a))}`;
 }
+/** Heads as whole people, rounded up (12.2 → 13); the epsilon keeps 12.0000001 at 12. */
+export const heads = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : inr0.format(Math.ceil(v - 1e-6) || 0));
 export const pct = (v: number | null | undefined, digits = 0, sign = false) =>
   v == null || !Number.isFinite(v) ? "—" : `${sign && v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v * 100).toFixed(digits)}%`;
 

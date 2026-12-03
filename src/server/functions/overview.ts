@@ -95,7 +95,7 @@ export async function functionsOverview(site: FnSite, mode: FnMode, r?: FnRange)
   if (calc.length) gaps.push(`Payroll is not booked for ${calc.join(", ")}: cost there is the salary calculation (head-days present × the salary master, ₹${Math.round(salaryOf(sites[0]!, months.at(-1)!)).toLocaleString("en-IN")} a month, ÷ 23), without OT.`);
   if (months.some((m) => sites.some((s) => provisional(s, m)))) gaps.push("South Oct 2026's Cost Master manpower is a provisional 288 heads × ₹21,983, not payroll, so October uses the salary calculation there.");
   gaps.push("Payroll is booked per site and month: a function's cost is its share of the site's head-days at the month's rate per head-day, and a day's cost is its head-days at that rate.");
-  gaps.push("B2B Forward's heads are split between Retail and Marketplace by each month's workload (items dispatched ÷ units per head); B2C Forward keeps AOP's channel weights.");
+  gaps.push("B2C and B2B Forward heads are split between their channels by each month's workload (items dispatched ÷ units per head).");
   gaps.push("Attendance arrives as counts per day and department, with no employee IDs, so a distinct employee count is not available.");
   const last = addDays(addMonths(monthStart(to), 1), -1);
   return { mode, site, from, to, mtd: to < last ? to.slice(0, 7) : null, periods, window, pools, months: monthRows, gaps };

@@ -18,7 +18,7 @@ export type MonthCost = { basis: "booked" | "calculated" | null; cost: number | 
 
 /**
  * The one manpower cost structure (Overview and every function page, Malhar M, 26 Nov 2026; payroll from the sheet in payroll.ts, else the Cost Master). Heads = attendance present per site × day ×
- * department (mp_daily), split to functions by dayCells (B2C Forward by AOP's channel weights, B2B Forward by each month's workload). ₹ per
+ * department (mp_daily), split to functions by dayCells (B2C and B2B Forward by each month's workload). ₹ per
  * head-day present for a site-month = booked payroll (Cost Master → AOP "Monthly Manpower Cost" + "Monthly OT") ÷ the month's head-days, else
  * the salary calculation (salary master ÷ 23, no OT). A function's cost = its head-days × that rate, so functions + support add to the total.
  */
@@ -60,7 +60,7 @@ export async function costBase(sites: Site[], from: string, to: string, months: 
   }
   const mOf = (d: string) => `${d.slice(0, 7)}-01`;
 
-  // B2B Forward split by each month's workload: items dispatched ÷ units per head (IPP stages at month end), per site; fixed weights where unknown
+  // B2B and B2C Forward split by each month's workload: items dispatched ÷ units per head (IPP stages at month end), per site; fixed weights where unknown
   const sBy = new Map<string, StageRow[]>(), hBy = new Map<string, HeadRow[]>();
   for (const r of stage) sBy.set(`${r.site}|${r.day}`, [...(sBy.get(`${r.site}|${r.day}`) ?? []), r]);
   for (const h of heads) hBy.set(`${h.site}|${h.day}`, [...(hBy.get(`${h.site}|${h.day}`) ?? []), h]);
@@ -69,8 +69,9 @@ export async function costBase(sites: Site[], from: string, to: string, months: 
     const end = m === monthStart(now) ? addDays(now, -1) : addDays(addMonths(m, 1), -1), ip = await ipps(end, s);
     const uph = (stream: string) => unitsPerHead(ip.filter((p) => p.stream === stream).map((p) => ({ ipp: p.ipp, unit: p.unit, pass: passShare(p.stage) })));
     const items = (stream: string) => { let t: number | null = null; for (let d = m; d <= end && d.slice(0, 7) === m.slice(0, 7); d = addDays(d, 1)) { const v = eventTotal(sBy.get(`${s}|${d}`) ?? [], "dispatched", [stream]); if (v != null) t = (t ?? 0) + v; } return t; };
-    const sh = workloadShare([{ items: items("B2B Retail"), uph: uph("B2B Retail") }, { items: items("B2B Marketplace"), uph: uph("B2B Marketplace") }]);
-    if (sh) b2bShare.set(`${s}|${m}`, { b2b_retail: sh[0], b2b_marketplace: sh[1] });
+    const split = (a: string, b: string) => workloadShare([{ items: items(a), uph: uph(a) }, { items: items(b), uph: uph(b) }]);
+    const b2b = split("B2B Retail", "B2B Marketplace"), b2c = split("B2C Shopify", "B2C Marketplace");
+    b2bShare.set(`${s}|${m}`, { ...(b2b && { b2b_retail: b2b[0], b2b_marketplace: b2b[1] }), ...(b2c && { b2c_shopify: b2c[0], b2c_marketplace: b2c[1] }) });
   })));
 
   // one cell per site × day (pure: overviewMath.dayCells)

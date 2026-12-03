@@ -12,7 +12,7 @@ import type { Cause, FnKey, FnMode, FnSite, FunctionView, GapPart } from "@/serv
 import type { Pointers } from "@/server/functions/slaMath";
 import { fmtDate, fmtMonth } from "@/lib/dates";
 import { dayRange, fnHref, fnOfSlug, parseMode, parseSite } from "@/lib/functions";
-import { inr } from "@/lib/format";
+import { heads as hc, inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 type SP = { site?: string; mode?: string; scenario?: string; cycle?: string; from?: string; to?: string };
@@ -96,7 +96,7 @@ function Scenario({ s }: { s: NonNullable<Awaited<ReturnType<typeof functionView
   const lm = (x: number) => `${inr(Math.abs(x))} ${x >= 0 ? "less" : "more"}`;
   return (
     <span className="tabular text-ink-2">
-      Store-order heads, as placed: {n0(peak?.asIsHeads ?? null)}{peak ? ` in ${fmtMonth(peak.key)}` : ""}, {inr(asIs)}. On rulebook days: {n0(peak?.heads ?? null)}, {inr(rb)}
+      Store-order heads, as placed: {hc(peak?.asIsHeads)}{peak ? ` in ${fmtMonth(peak.key)}` : ""}, {inr(asIs)}. On rulebook days: {hc(peak?.heads)}, {inr(rb)}
       <span className="block">
         Sized to the peak: {s.deltaManpower == null ? "—" : `${lm(s.deltaManpower)}${s.manpowerPerUnit == null ? "" : ` (₹${Math.abs(s.manpowerPerUnit).toFixed(2)} per unit)`}`}
         {" · "}Cross-zone freight: {s.deltaFreight != null ? lm(s.deltaFreight) : s.freightMissing ? `not available for ${s.freightMissing}` : "—"}
@@ -229,7 +229,7 @@ function OrderTypes({ items, points }: { items: Record<string, Record<string, nu
         <tbody>{rows.map((r) => (
           <tr key={r.group}><td>{r.group}</td><td className="text-right tabular">{n0(items[last][r.group] ?? 0)}</td><td className="text-right tabular">{n0(r.items)}</td>
             <td className="text-right tabular">{r.share == null ? "—" : `${(100 * r.share).toFixed(1)} %`}</td>
-            <td className="text-right tabular">{r.heads == null ? "—" : r.heads.toFixed(1)}</td><td className="text-right tabular">{inr(r.rupees)}</td>
+            <td className="text-right tabular">{hc(r.heads)}</td><td className="text-right tabular">{inr(r.rupees)}</td>
             <td className="text-right tabular">{r.perItem == null ? "—" : `₹${r.perItem.toFixed(2)}`}</td></tr>
         ))}</tbody>
       </table>
@@ -251,7 +251,7 @@ const asRunLine = (p: Pointers, what: string) => {
 /** Why each function is staffed as it is (Malhar M, 25 Nov 2026), under the SLA line. */
 const WHY: Partial<Record<FnKey, (p: Pointers) => string>> = {
   b2c_shopify: () => "Shopify has 4 dispatch cutoffs a day, so an order gets about 4–5 hours to ship (the median order ships in 2–3 hours, as of 25 Nov). The load is lopsided: about half the day's orders (47–49 % in the 30 days to 25 Nov) come in between 4 PM and midnight for the 2 AM cutoff, so the evening and night shifts carry the peak. The table sizes a whole day's team; a looser SLA would let it spread the peaks.",
-  b2c_marketplace: (p) => `Marketplace SLAs are set by each marketplace and are not ours to trade off. The ${p.actual.heads == null ? "" : `${n0(p.actual.heads)} `}heads a day on the floor are what it takes to make every cutoff.`,
+  b2c_marketplace: (p) => `Marketplace SLAs are set by each marketplace and are not ours to trade off. The ${p.actual.heads == null ? "" : `${hc(p.actual.heads)} `}heads a day on the floor are what it takes to make every cutoff.`,
   b2c_returns: (p) => `${asRunLine(p, "returns")} The clock covers receiving, QC, processing, SPF, WPR and putaway, so most returns finish the next day. The team is staffed to the projection and run on processing output, not same-day clearing.`,
   b2b_returns: (p) => `${p.asRun ? asRunLine(p, "store returns") : "Until the Retail Return Tool is connected, the team is taken as sized for 20 % within 24 h and 80 % within 48 h (current row below)."} The time covers receiving, QC, processing, WPR and putaway.`,
   inwards: () => "Space: running the warehouse at 75–80 % space utilisation would lift putaway output per head, since putters lose less time finding space. Today box management takes people only to create space; that work falls away once utilisation is in range.",
@@ -267,9 +267,9 @@ function CostPointers({ fn, p, prepack }: { fn: FnKey; p: Pointers; prepack: str
       <ul className="list-disc space-y-1 pl-5">
         <li><span className="font-medium">SLA</span> ({SLA_RULE[fn]}): {p.sla.pct == null ? (fn === "b2b_marketplace" ? "not measured" : "no data for this period") : `${p.sla.pct.toFixed(1)} % on time, ${n0(p.sla.missed)} of ${n0(p.sla.judged)} units missed it`}.</li>
         {WHY[fn] && <li>{WHY[fn]!(p)}</li>}
-        <li><span className="font-medium">Actual cost</span> (days with attendance): {n0(p.actual.heads)} heads a day, {inr(p.actual.rupees)}, {rs(p.actual.perUnit)} per unit.</li>
+        <li><span className="font-medium">Actual cost</span> (days with attendance): {hc(p.actual.heads)} heads a day, {inr(p.actual.rupees)}, {rs(p.actual.perUnit)} per unit.</li>
         {p.team && (
-          <li><span className="font-medium">{fn === "b2b_marketplace" ? "A team sized to 5,000 items a day" : "A team at the projected average day"}</span>: {n0(p.team.heads)} heads a day would cost {inr(p.team.rupees)} ({rs(p.team.perUnit)} per unit)
+          <li><span className="font-medium">{fn === "b2b_marketplace" ? "A team sized to 5,000 items a day" : "A team at the projected average day"}</span>: {hc(p.team.heads)} heads a day would cost {inr(p.team.rupees)} ({rs(p.team.perUnit)} per unit)
             {p.team.saving != null && <>, <span className={p.team.saving > 0 ? "font-medium text-ok" : "text-warn"}>{inr(Math.abs(p.team.saving))} {p.team.saving > 0 ? "less" : "more"}</span> than actual</>}.</li>
         )}
         {p.above && (
@@ -286,7 +286,7 @@ function CostPointers({ fn, p, prepack }: { fn: FnKey; p: Pointers; prepack: str
               return (
                 <tr key={t.label} className={t.current ? "font-medium" : undefined}>
                   <td>{t.label}{t.current && <span className="ml-1.5 text-[11px] text-ink-4">{fn === "b2c_shopify" ? "current · whole-day view of the 4–5 h cutoffs" : p.asRun ? "current · as run" : "current"}</span>}</td>
-                  <td className="text-right tabular">{t.heads == null ? "—" : t.heads.toFixed(1)}</td>
+                  <td className="text-right tabular">{hc(t.heads)}</td>
                   <td className="text-right tabular">{inr(t.rupees)}</td>
                   <td className={cn("text-right tabular", d == null ? "text-ink-4" : d < 0 ? "text-ok" : d > 0 ? "text-bad" : "text-ink-3")}>{!d ? "—" : `${inr(Math.abs(d))} ${d < 0 ? "less" : "more"}`}</td>
                 </tr>

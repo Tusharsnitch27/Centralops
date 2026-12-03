@@ -323,6 +323,9 @@ console.log("functions rulebook scenario OK");
   close(out.get("B2B Retail|Picker"), 30); close(out.get("B2B Marketplace|Picker"), 10); // 3 : 1 workload, not the fixed 23.5 : 7
   const none = ruleSplit("North", lines.map((l) => ({ ...l, volume: l.stream === "B2B Marketplace" ? null : l.volume })), new Map([["B2B Forward", 30.5]]));
   close(none.get("B2B Marketplace|Picker"), 7);                                        // no Marketplace volume: fixed weights
+  const b2c = ruleSplit("North", [{ stream: "B2C Shopify", process: "Picker", department: "B2C Forward", target: 650, volume: 20000 },
+    { stream: "B2C Marketplace", process: "Picker", department: "B2C Forward", target: 650, volume: 60000 }], new Map([["B2C Forward", 40]]));
+  close(b2c.get("B2C Shopify|Picker"), 10); close(b2c.get("B2C Marketplace|Picker"), 30); // B2C Forward by volume too (3 Dec), not 12 : 8
   console.log("functions B2B workload split OK");
 }
 
