@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FunctionsHeader } from "@/components/functions/FunctionsHeader";
-import { FunctionChart, type FnChartPoint } from "@/components/aop/functions/FunctionChart";
+import { FunctionPanel, type FnChartPoint } from "@/components/aop/functions/FunctionChart";
 import { n0, Section } from "@/components/aop/processing/bits";
 import { requireUser } from "@/server/auth";
 import { FN } from "@/server/functions/sources";
@@ -11,11 +11,11 @@ import { categoryView, orderTypeView, type CategoryView } from "@/server/functio
 import type { Cause, FnKey, FnMode, FnSite, FunctionView, GapPart } from "@/server/functions/types";
 import type { Pointers } from "@/server/functions/slaMath";
 import { fmtDate, fmtMonth } from "@/lib/dates";
-import { fnHref, fnOfSlug, parseMode, parseSite } from "@/lib/functions";
+import { dayRange, fnHref, fnOfSlug, parseMode, parseSite } from "@/lib/functions";
 import { inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
-type SP = { site?: string; mode?: string; scenario?: string; cycle?: string };
+type SP = { site?: string; mode?: string; scenario?: string; cycle?: string; from?: string; to?: string };
 export async function generateMetadata({ params }: { params: Promise<{ fn: string }> }) {
   const fn = fnOfSlug((await params).fn);
   return { title: fn ? `Cost Control · ${FN[fn].label}` : "Cost Control" };
@@ -34,10 +34,11 @@ export default async function FunctionPage({ params, searchParams }: { params: P
   if (!fn) notFound();
   const site: FnSite = parseSite(sp.site), mode: FnMode = parseMode(sp.mode);
   const rulebook = fn === "b2b_retail" && sp.scenario === "1";
-  const q = { site, mode, cycle: sp.cycle, scenario: rulebook ? "1" : undefined };
+  const q = { site, mode, cycle: sp.cycle, scenario: rulebook ? "1" : undefined, from: sp.from, to: sp.to };
+  const range = mode === "day" ? dayRange(sp.from, sp.to) : undefined, win = fnWindow(mode, range);
   // By category needs only the window's months, so it starts with functionView instead of after it
   const wm = fnWindow("month").months; // month-view table: heads and ₹ are the month points
-  const [view, cats, otypes] = await Promise.all([functionView(fn, site, mode), categoryView(fn, site, fnWindow(mode).months),
+  const [view, cats, otypes] = await Promise.all([functionView(fn, site, mode, range), categoryView(fn, site, win.months),
     mode === "month" ? orderTypeView(fn, site, wm) : Promise.resolve(null)]);
   const href = (o: { scenario?: string }) => fnHref(fn, { ...q, ...o });
 
@@ -51,10 +52,10 @@ export default async function FunctionPage({ params, searchParams }: { params: P
   return (
     <div className="animate-fade-in">
       <FunctionsHeader active={fn} q={q} title={FN[fn].label}
-        subtitle={mode === "day" ? "Last 30 days to yesterday" : "Financial year to date"} />
+        subtitle={mode === "day" ? `${fmtDate(win.from)} to ${fmtDate(win.to)}` : "Financial year to date"} />
 
       <div className="card mb-3 px-4 py-3">
-        <FunctionChart data={data} heads={mode === "day" ? "Heads on the floor" : "Heads on roll"}
+        <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads={mode === "day" ? "Heads on the floor" : "Heads on roll"}
           received={moved ? "Store orders on rulebook days" : RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} />
         {fn === "b2b_retail" && view.scenario && (
           <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-[12.5px]">

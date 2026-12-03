@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { inr, num } from "@/lib/format";
 
@@ -134,3 +135,50 @@ function ScenarioChart({ data, height }: { data: FnChartPoint[]; height: number 
   );
 }
 const Row = ({ k, v }: { k: string; v: string }) => <div className="flex justify-between gap-6 text-ink-2"><span className="text-ink-3">{k}</span><span className="tabular">{v}</span></div>;
+
+type ChartProps = Parameters<typeof FunctionChart>[0];
+/** The chart, or the same points as a table (series down, periods across, like AOP › Logistics month-wise). */
+export function FunctionPanel(p: ChartProps & { periodLabel: string }) {
+  const [table, setTable] = useState(false);
+  return (
+    <div>
+      <div className="mb-2 flex justify-end">
+        <div className="seg" role="group" aria-label="Show as">
+          <button type="button" onClick={() => setTable(false)} data-on={!table} className="seg-item">Chart</button>
+          <button type="button" onClick={() => setTable(true)} data-on={table} className="seg-item">Table</button>
+        </div>
+      </div>
+      {table ? <FunctionTable {...p} /> : <FunctionChart {...p} />}
+    </div>
+  );
+}
+
+function FunctionTable({ data, heads, received, overlay, periodLabel }: ChartProps & { periodLabel: string }) {
+  const scen = data.some((d) => d.neededAsIs !== undefined);
+  const has = (f: (d: FnChartPoint) => number | null | undefined) => data.some((d) => f(d) != null);
+  const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(0)}%`);
+  type R = { k: string; f: (d: FnChartPoint) => number | null | undefined; fmt?: (v: number | null) => string; total?: boolean };
+  const rows: R[] = (scen
+    ? ([{ k: "Store orders on rulebook days", f: (d) => d.received, total: true }, { k: "Store orders as placed", f: (d) => d.asPlaced, total: true },
+      { k: "Heads needed, on rulebook days", f: (d) => d.neededRulebook }, { k: "Heads needed, as placed", f: (d) => d.neededAsIs }] as R[])
+    : [{ k: "Projected", f: (d) => d.projected, total: true }, { k: received, f: (d) => d.received, total: true }, { k: "Processed", f: (d) => d.processed, total: true },
+      { k: "Issues", f: (d) => d.issues, total: true }, { k: `${heads}, actual`, f: (d) => d.actualHeads }, { k: `${heads}, ideal`, f: (d) => d.idealHeads },
+      { k: "Ideal on roll, average day", f: (d) => d.avgHeads }, { k: "Ideal ₹ for the month, average day", f: (d) => d.avgCost, fmt: inr },
+      { k: "₹ / unit", f: (d) => d.costPerUnit, fmt: r2 }, { k: "Ideal ₹ / unit", f: (d) => d.idealCostPerUnit, fmt: r2 },
+      ...(overlay ? [{ k: overlay, f: (d: FnChartPoint) => d.overlay, fmt: pct }] : [])] as R[]).filter((r) => has(r.f));
+  const sum = (r: R) => { const xs = data.map(r.f).filter((v): v is number => v != null); return xs.length ? xs.reduce((a, x) => a + x, 0) : null; };
+  return (
+    <div className="overflow-x-auto">
+      <table className="table-base text-[12px]">
+        <thead><tr><th className="sticky left-0 z-10 bg-surface">{periodLabel}</th>{data.map((d) => <th key={d.label} className="whitespace-nowrap text-right">{d.label}</th>)}<th className="text-right">Total</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.k}>
+            <td className="sticky left-0 z-10 whitespace-nowrap bg-surface font-medium">{r.k}</td>
+            {data.map((d) => { const v = r.f(d) ?? null; return <td key={d.label} className="text-right tabular">{v == null ? <span className="text-ink-4">—</span> : (r.fmt ?? num)(v)}</td>; })}
+            <td className="text-right tabular font-medium">{r.total ? num(sum(r)) : ""}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}

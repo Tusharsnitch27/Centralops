@@ -3,6 +3,7 @@ import { addDays, addMonths, monthStart } from "@/lib/dates";
 import { FN, slaDaily } from "./sources";
 import { costBase, WD, type Key } from "./costBase";
 import { fnWindow } from "./view";
+import type { FnRange } from "@/lib/functions";
 import { slaShare } from "./slaMath";
 import { OVERVIEW_FN, perTxn, poolShare, salaryPerHead, type Cell, type Site } from "./overviewMath";
 import type { FnKey, FnMode, FnSite } from "./types";
@@ -42,8 +43,8 @@ export interface OverviewData {
   gaps: string[];
 }
 
-export async function functionsOverview(site: FnSite, mode: FnMode): Promise<OverviewData> {
-  const { from, to, months } = fnWindow(mode), sites = site === "Both" ? SITES : [site as Site];
+export async function functionsOverview(site: FnSite, mode: FnMode, r?: FnRange): Promise<OverviewData> {
+  const { from, to, months } = fnWindow(mode, r), sites = site === "Both" ? SITES : [site as Site];
   const days: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
   const { at, monthCost, hBy, mOf, salaryOf, provisional } = await costBase(sites, from, to, months);

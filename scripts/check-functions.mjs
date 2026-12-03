@@ -485,3 +485,16 @@ assert.deepEqual(excessOver([{ heads: 12, idealHeads: 10, cost: 1200, idealCost:
   const pooled = excessOver([day({ heads: 12, i: 10, cost: 1200, ic: 1000 }, { heads: 4, i: 6, cost: 400, ic: 600 })]);
   assert.deepEqual(pooled, { rupees: 0, heads: 0 });
 }
+
+// day view range: defaults to the last 30 days to yesterday, never past yesterday, at most 186 days
+{
+  const { dayRange } = await import("../src/lib/functions.ts");
+  const { addDays, today } = await import("../src/lib/dates.ts");
+  const y = addDays(today(), -1);
+  assert.deepEqual(dayRange(), { from: addDays(y, -29), to: y });
+  assert.deepEqual(dayRange("2026-10-01", "2026-10-31"), { from: "2026-10-01", to: "2026-10-31" });
+  assert.deepEqual(dayRange("2026-10-31", "2026-10-01"), { from: "2026-09-02", to: "2026-10-01" }); // from after to → 30 days to `to`
+  assert.equal(dayRange(undefined, "2999-01-01").to, y);
+  assert.deepEqual(dayRange("2025-01-01", "2026-10-31"), { from: addDays("2026-10-31", -185), to: "2026-10-31" });
+  assert.deepEqual(dayRange("junk", "x"), { from: addDays(y, -29), to: y });
+}

@@ -151,15 +151,15 @@ export default async function LogisticsPage({ searchParams }: { searchParams: Pr
                 <td className="text-right tabular">{inrFull(l.freight)}</td><td className="text-right tabular">{pc(div(l.freight, zoneTot))}</td><td className="text-right tabular">{r2(div(l.freight, l.qty))}</td><td className="text-right tabular">{r2(div(l.freight, l.boxes))}</td></tr>; })}</tbody></table></div>
         </Section>
 
-        <Section title="Retail stores · freight against dispatch volume">
-          <div className="overflow-x-auto"><table className="table-base min-w-[1000px]">
-            <thead><tr><th>Month · site</th><th className="text-right">Freight</th><th className="text-right">LR qty</th><th className="text-right">Spine units</th><th className="text-right">LR qty ÷ spine</th><th className="text-right">LR boxes</th><th className="text-right">Spine boxes</th><th className="text-right">₹ / spine unit</th><th className="text-right">₹ / spine box</th></tr></thead>
-            <tbody>{corr.map((r) => <tr key={r.month + r.site}><td className="font-medium">{mon(r.month)} · {r.site}</td><td className="text-right tabular">{inrFull(r.freight)}</td><td className="text-right tabular">{n0(r.lr_qty)}</td><td className="text-right tabular">{n0(r.spine_qty)}</td>
-              <td className="text-right tabular">{pc(div(r.lr_qty, r.spine_qty))}</td><td className="text-right tabular">{n0(r.lr_boxes)}</td><td className="text-right tabular">{n0(r.spine_boxes)}</td><td className="text-right tabular">{r2(div(r.freight, r.spine_qty))}</td><td className="text-right tabular">{r2(div(r.freight, r.spine_boxes))}</td></tr>)}</tbody></table></div>
+        <Section title="Retail stores · freight">
+          <div className="overflow-x-auto"><table className="table-base min-w-[640px]">
+            <thead><tr><th>Month · site</th><th className="text-right">Freight</th><th className="text-right">LR qty</th><th className="text-right">LR boxes</th><th className="text-right">₹ / unit</th><th className="text-right">₹ / box</th></tr></thead>
+            <tbody>{corr.map((r) => <tr key={r.month + r.site}><td className="font-medium">{mon(r.month)} · {r.site}</td><td className="text-right tabular">{inrFull(r.freight)}</td><td className="text-right tabular">{n0(r.lr_qty)}</td>
+              <td className="text-right tabular">{n0(r.lr_boxes)}</td><td className="text-right tabular">{r2(div(r.freight, r.lr_qty))}</td><td className="text-right tabular">{r2(div(r.freight, r.lr_boxes))}</td></tr>)}</tbody></table></div>
           <div className="mt-3 overflow-x-auto"><table className="table-base min-w-[860px]">
-            <thead><tr><th>Top stores by freight</th><th>Zone</th><th className="text-right">Freight</th><th className="text-right">LRs</th><th className="text-right">1-box LRs</th><th className="text-right">LR qty</th><th className="text-right">Spine units</th><th className="text-right">₹ / unit</th></tr></thead>
-            <tbody>{stores.map((s) => <tr key={s.store + s.site}><td className="font-medium">{s.store}<div className="text-[11px] text-ink-4">{s.site}</div></td><td className="text-[12px]">{s.zone ?? <span className="text-ink-4">not in spine</span>}</td><td className="text-right tabular">{inrFull(s.freight)}</td>
-              <td className="text-right tabular">{n0(s.lrs)}</td><td className="text-right tabular">{n0(s.one_box)}</td><td className="text-right tabular">{n0(s.lr_qty)}</td><td className="text-right tabular">{n0(s.spine_qty)}</td><td className="text-right tabular">{r2(div(s.freight, s.lr_qty))}</td></tr>)}</tbody></table></div>
+            <thead><tr><th>Top stores by freight</th><th>Zone</th><th className="text-right">Freight</th><th className="text-right">LRs</th><th className="text-right">1-box LRs</th><th className="text-right">LR qty</th><th className="text-right">₹ / unit</th></tr></thead>
+            <tbody>{stores.map((s) => <tr key={s.store + s.site}><td className="font-medium">{s.store}<div className="text-[11px] text-ink-4">{s.site}</div></td><td className="text-[12px]">{s.zone ?? <span className="text-ink-4">—</span>}</td><td className="text-right tabular">{inrFull(s.freight)}</td>
+              <td className="text-right tabular">{n0(s.lrs)}</td><td className="text-right tabular">{n0(s.one_box)}</td><td className="text-right tabular">{n0(s.lr_qty)}</td><td className="text-right tabular">{r2(div(s.freight, s.lr_qty))}</td></tr>)}</tbody></table></div>
         </Section>
       </div>
     </div>

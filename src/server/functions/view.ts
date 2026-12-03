@@ -2,6 +2,7 @@ import "server-only";
 import { q } from "../db";
 import { addDays, addMonths, fmtDate, monthStart, today } from "@/lib/dates";
 import { inr } from "@/lib/format";
+import { dayRange, type FnRange } from "@/lib/functions";
 import { activeIpps as activeIppsRaw } from "../wcm/daily";
 import { courierOf } from "../wcm/dayCost";
 import { passShare } from "../aop/processingMath";
@@ -98,16 +99,18 @@ async function courierGap(from: string, to: string, site: FnSite) {
 
 /** The view's window (IST): last 30 days to yesterday (day), or the financial year to yesterday (month); months = every calendar month it
  *  touches (a 30-day window can span two). Shared with the page so By category loads the same months without waiting on functionView. */
-export function fnWindow(mode: FnMode) {
-  const to = addDays(today(), -1), from = mode === "day" ? addDays(to, -29) : fyStart(to);
+/** Day view: the given range (dayRange), else the last 30 days; month view: financial year to yesterday. */
+export function fnWindow(mode: FnMode, r?: FnRange) {
+  const d = mode === "day" ? r ?? dayRange() : null;
+  const to = d?.to ?? addDays(today(), -1), from = d?.from ?? fyStart(to);
   const months: string[] = [];
   for (let m = monthStart(from); m <= to; m = addMonths(m, 1)) months.push(m);
   return { from, to, months };
 }
 
-export async function functionView(fn: FnKey, site: FnSite, mode: FnMode): Promise<FunctionView> {
+export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: FnRange): Promise<FunctionView> {
   const f = FN[fn], sites: Wh[] = site === "Both" ? SITES : [site];
-  const { from, to, months } = fnWindow(mode);
+  const { from, to, months } = fnWindow(mode, r);
   const rowsTo = addDays(addMonths(monthStart(to), 1), -1); // whole months: the peak is the month's
   const b2b = fn === "b2b_retail" || fn === "b2b_marketplace";
   const slaP = slaDaily(fn, sites, from, to).catch((e) => { console.error("[functions] SLA read failed", e instanceof Error ? e.message : e); return []; });

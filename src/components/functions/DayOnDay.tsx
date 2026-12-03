@@ -25,7 +25,7 @@ const tip = (c: DodCell, m: DodMode) => c.idealCost == null && c.idealHeads == n
   : `${m === "heads" ? `${n1(c.heads)} heads` : full(c.cost)} · ideal ${m === "heads" ? `${n1(c.idealHeads)} heads` : `${full(c.idealCost)} · ${n1(c.idealHeads)} heads`}`;
 const tint = (r: number | null) => (r == null || r <= 0 ? "" : r <= 0.15 ? "bg-warn-soft" : "bg-bad-soft");
 
-/** Day on day: the last 30 days, newest first, actual per function with a tint for how far it ran over its ideal; plan line for the latest day with attendance. */
+/** Day on day: the selected days, newest first, actual per function with a tint for how far it ran over its ideal; plan line for the latest day with attendance. */
 export function DayOnDay({ d, q, mode, plan }: { d: DodData; q: FnQuery & { site: NonNullable<FnQuery["site"]> }; mode: DodMode; plan: { day: string; depts: { dept: string; present: number | null; needed: number | null }[] } | null }) {
   const deploys = (day: string) => d.deploys.filter((x) => x.day === day).map((x) => `${Math.round(x.heads)} ${x.fromDept} → ${x.toDept}${q.site === "Both" ? ` (${x.site})` : ""}`);
   return (

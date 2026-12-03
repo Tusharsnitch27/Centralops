@@ -12,12 +12,12 @@ import { fnWindow } from "@/server/functions/view";
 import { DayOnDay, parseDod } from "@/components/functions/DayOnDay";
 import type { FnKey } from "@/server/functions/types";
 import { fmtDate, fmtMonth } from "@/lib/dates";
-import { fnHref, parseMode, parseSite } from "@/lib/functions";
+import { dayRange, fnHref, parseMode, parseSite } from "@/lib/functions";
 import { inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 export const metadata = { title: "Cost Control · Overview" };
-type SP = { site?: string; mode?: string; cycle?: string; dod?: string };
+type SP = { site?: string; mode?: string; cycle?: string; dod?: string; from?: string; to?: string };
 
 /** Needed vs present per department for the latest day with attendance (today has none yet in the morning), from the day-on-day cells:
  *  functions sharing a department sum (as planFor), Both = both sites (dayOnDay's). */
@@ -37,21 +37,22 @@ const Mark = ({ b }: { b: Basis | null }) => (b === "calculated" || b === "mixed
 export default async function FunctionsOverviewPage({ searchParams }: { searchParams: Promise<SP> }) {
   await requireUser();
   const sp = await searchParams;
-  const site = parseSite(sp.site), mode = parseMode(sp.mode), q = { site, mode, cycle: sp.cycle };
+  const site = parseSite(sp.site), mode = parseMode(sp.mode), range = mode === "day" ? dayRange(sp.from, sp.to) : undefined;
+  const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to };
   const dod = parseDod(sp.dod), dq = { ...q, dod: sp.dod };
-  const [view, dodData, levers] = await Promise.all([functionsOverview(site, mode), mode === "day" ? (({ from, to }) => dayOnDay(site, from, to))(fnWindow("day")) : null, mode === "day" ? savingsLevers(site) : null]);
+  const [view, dodData, levers] = await Promise.all([functionsOverview(site, mode, range), range ? (({ from, to }) => dayOnDay(site, from, to))(fnWindow("day", range)) : null, mode === "day" ? savingsLevers(site) : null]);
   const plan = dodData ? planLine(dodData) : null;
   const label = (k: string) => (mode === "day" ? fmtDate(k) : fmtMonth(`${k}-01`));
   const partial = (a: Agg) => a.days < a.of;
   const trend: TrendPoint[] = view.periods.map((p) => ({ label: label(p.key) + (mode === "month" && p.key === view.mtd ? " MTD" : ""), txn: p.cells.total.txn, heads: p.cells.total.heads,
     partial: partial(p.cells.total) || (mode === "month" && p.key === view.mtd), perTxn: p.cells.total.perTxn }));
-  const w = view.window, span = mode === "day" ? "last 30 days" : "financial year to date";
+  const w = view.window, span = mode === "day" ? `${fmtDate(view.from)} – ${fmtDate(view.to)}` : "financial year to date";
   const basisFoot = (b: Basis | null) => (b === "booked" ? "booked payroll" : b === "calculated" ? "salary calculation*" : b === "mixed" ? "booked + salary calculation*" : "no cost");
 
   return (
     <div className="animate-fade-in">
       <FunctionsHeader active="overview" q={dq} title="Cost Control"
-        subtitle={mode === "day" ? `Last 30 days to ${fmtDate(view.to)}` : `Financial year to ${fmtDate(view.to)}`} />
+        subtitle={mode === "day" ? `${fmtDate(view.from)} to ${fmtDate(view.to)}` : `Financial year to ${fmtDate(view.to)}`} />
 
       <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Tile label="Heads worked" value={n0(w.total.heads)} foot={`a day on average · ${n0(w.total.headDays)} head-days`}
