@@ -30,7 +30,7 @@ const B2C_CUTOFFS = "Shopify and marketplace cutoffs: manpower in B2C stays high
 
 /**
  * One function's view: last 30 days to yesterday (IST), day on day, or the financial year to date, month on month.
- * Ideal heads per site × month = the month's planned day (average + PEAK_SHARE of the gap to the peak projected day) ÷ units per head (active updated IPPs, as Processing): on the floor in
+ * Ideal heads per site × month = the month's planned day (average + PEAK_SHARE of the gap to the peak projected day) ÷ units per head (active IPPs, as Processing): on the floor in
  * the day view; on roll in the month view (× days in month ÷ working days for weekly offs, × 1.1 absenteeism);
  * actual heads and ₹ are Processing's (attendance split by the rule split; sheet months from the sheet).
  */

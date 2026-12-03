@@ -54,6 +54,8 @@ day to cover volume). Those are to be taken as is.
   is a reference table, not a source of truth for heads.
 - Re-verify the IPPs against the Cost Master processing tabs (YLK / Tauru) and the Blr sheet's targets per head. List every
   mismatch for Malhar; change nothing without his OK.
+- Superseded 3 Dec 2026 (Malhar): the IPP in force is the "WH Cost_3PL Vs Snitch › IPP - Targets" sheet and is not changed.
+  The Blr and Tauru sheets are warehouse-made and do not set any norm or rule; the two cross-checks above are dropped.
 
 ### 3. Warehouse daily plan (attendance app)
 - Central Ops exposes `GET /api/v1/plan?site=&from=&to=` (token auth, the same scheme as the manpower token, reversed):

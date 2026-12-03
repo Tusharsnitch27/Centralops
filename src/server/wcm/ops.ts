@@ -7,7 +7,7 @@ export const HOME_FNS = ["Inward", "B2C Forward", "B2B Forward", "B2C Return", "
 export const IDLE_REASONS = ["No demand", "Upstream block", "Downtime", "Training / briefing", "Other (see note)"] as const;
 
 /**
- * Revised IPP targets (sheet "WH Cost_3PL Vs Snitch › IPP - Targets", 19–20 Nov 2026), South / North, per day-equivalent.
+ * IPP in force (sheet "WH Cost_3PL Vs Snitch › IPP - Targets", 19–20 Nov 2026; the final sheet, Malhar M 3 Dec 2026), per day-equivalent.
  * feed = the Snowflake stage event that measures the stage; null = no source yet (output must come from elsewhere).
  * All targets are in units (pieces) per day-equivalent, as the sheet states — confirmed by Malhar M, 21 Nov 2026.
  */
@@ -24,11 +24,11 @@ export const REVISED_IPP: { stream: string; stage: string; home: string | null; 
   { stream: "B2B Marketplace", stage: "Picker", home: "B2B Forward", south: 850, north: 800, unit: "unit", feed: "picked" },
   { stream: "B2B Marketplace", stage: "Packer", home: "B2B Forward", south: 1000, north: 1000, unit: "unit", feed: "packed" },
   { stream: "B2B Marketplace", stage: "Loader", home: "B2B Forward", south: 250, north: 250, unit: "unit", feed: null },
-  { stream: "B2C Returns Shopify", stage: "Receiving", home: "B2C Return", south: 2000, north: 2000, unit: "unit", feed: null },
-  { stream: "B2C Returns Shopify", stage: "Processing & QC", home: "B2C Return", south: 250, north: 250, unit: "unit", feed: null },
+  { stream: "B2C Returns Shopify", stage: "Receiving", home: "B2C Return", south: 2000, north: 2000, unit: "unit", feed: "received" },
+  { stream: "B2C Returns Shopify", stage: "Processing & QC", home: "B2C Return", south: 250, north: 250, unit: "unit", feed: "qc" },
   { stream: "B2C Returns Shopify", stage: "SPF", home: "B2C Return", south: 50, north: 50, unit: "unit", feed: null },
-  { stream: "B2C Returns Marketplace", stage: "Receiving", home: "B2C Return", south: 2000, north: 2000, unit: "unit", feed: null },
-  { stream: "B2C Returns Marketplace", stage: "Processing", home: "B2C Return", south: 250, north: 250, unit: "unit", feed: null },
+  { stream: "B2C Returns Marketplace", stage: "Receiving", home: "B2C Return", south: 2000, north: 2000, unit: "unit", feed: "received" },
+  { stream: "B2C Returns Marketplace", stage: "Processing", home: "B2C Return", south: 250, north: 250, unit: "unit", feed: "qc" },
   { stream: "B2C Returns Marketplace", stage: "SPF", home: "B2C Return", south: 30, north: 30, unit: "unit", feed: null },
   ...["B2B Returns Retail", "B2B Returns Marketplace"].flatMap((stream) => [
     { stream, stage: "Receiving", home: "B2B Return", south: 2000, north: 2000, unit: "unit", feed: null },
@@ -38,7 +38,7 @@ export const REVISED_IPP: { stream: string; stage: string; home: string | null; 
   ]),
   { stream: "Inward", stage: "Ratio", home: "Inward", south: 3000, north: 3000, unit: "unit", feed: null },
   { stream: "Inward", stage: "Putaway", home: "Inward", south: 2500, north: 2500, unit: "unit", feed: "putaway" },
-  { stream: "Inward", stage: "Unloader", home: "Inward", south: 2500, north: 2500, unit: "unit", feed: null },
+  { stream: "Inward", stage: "Unloader", home: "Inward", south: 2500, north: 2500, unit: "unit", feed: "received" },
   { stream: "Inventory", stage: "Capacity", home: "Inventory", south: null, north: null, unit: "unit", feed: null },
   { stream: "Inventory", stage: "CC", home: "Inventory", south: 2500, north: 2500, unit: "unit", feed: null },
   { stream: "Inventory", stage: "Audit", home: "Inventory", south: 2500, north: 2500, unit: "unit", feed: null },
@@ -144,7 +144,7 @@ export function autoSplit(available: number, roles: { role: string; de: number }
 }
 
 /**
- * Updated IPP (answer sheets "South / North WH AD Hoc Task and Deployment Update" › Updated IPP, 21 Nov 2026), units per
+ * Updated IPP (answer sheets "South / North WH AD Hoc Task and Deployment Update" › Updated IPP, 21 Nov 2026; retired 3 Dec 2026 by migration 101, history only), units per
  * day-equivalent, per site — each site's own stage list. 0 / blank in the sheet ⇒ no IPP (null). North's Putaway is done by its
  * Inventory department, so it sits there (still measured by the Inward putaway feed).
  */

@@ -24,15 +24,15 @@ export async function seedWcmSnapshot(S: RunQ) {
 }
 
 /**
- * IPP master: the revised targets and the Cost Master processing norms are seeded as legacy versions (history only); the updated
- * master (migration 083, effective from 1 Apr 2026 by migration 091) is the one in force. Default site leads.
+ * IPP master: the IPP - Targets sheet is the version in force from 1 Apr 2026 (migration 101); the Cost Master processing norms
+ * are history only. Default site leads.
  */
 export async function seedWcmOps(S: RunQ) {
   const { REVISED_IPP, REVISED_VERSION } = await import("../wcm/ops");
   let i = 0;
   for (const r of REVISED_IPP) for (const site of ["South", "North"] as const)
     await S(`insert into wcm_ipp (site, stream, stage, home_fn, unit, ipp, feed, version, status, effective_from, verified, note, sort)
-             values ($1,$2,$3,$4,$5,$6,$7,$8,'legacy','2026-10-29',true,'IPP - Targets sheet; units per day-equivalent (confirmed 21 Nov 2026)',$9)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,'active','2026-04-01',true,'IPP - Targets sheet; units per day-equivalent (confirmed 21 Nov 2026)',$9)
              on conflict (site, stream, stage, version) do nothing`,
       [site, r.stream, r.stage, r.home, r.unit, site === "South" ? r.south : r.north, r.feed, REVISED_VERSION, i++]);
   await S(`insert into wcm_ipp (site, stream, stage, home_fn, unit, ipp, feed, version, status, effective_from, verified, note, sort)
