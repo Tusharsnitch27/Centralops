@@ -134,7 +134,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   const adhocDays: ByMonth = {};
   for (const a of adhoc) adhocDays[`${a.site}|${mk(a.month)}`] = (adhocDays[`${a.site}|${mk(a.month)}`] ?? 0) + a.man_days;
   const points = pointsOf(mode, rows, n, from, to);
-  const { gap, left, dropped, segs } = windowGap(mode, rows, n.uph, n.salary, sites, from, to, { actuals: n.actuals, wd: n.wd, heldUp: fn === "inwards", adhoc: adhocDays, crew: n.crew });
+  const { gap, left, dropped, segs } = windowGap(mode, rows, n.uph, n.salary, sites, from, to, { actuals: n.actuals, wd: n.wd, heldUp: fn === "inwards", adhoc: adhocDays, crew: n.crew, volume: n.volume });
   const win = rows.filter((r) => r.day >= from && r.day <= to);
   let hasWorkbookPlan = false, hasWorkbookOutput = false;
   if (mode === "month") {
@@ -191,7 +191,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   { const withCrew = sites.filter((s) => n.crew[s]), without = sites.filter((s) => n.crew[s] == null);
     if (withCrew.length) grey.push(`Ideal heads include a minimum crew no productivity norm sizes (supervisors, DEO, ERP): ${withCrew.map((s) => `${s} ${n.crew[s]!.toFixed(1)} on roll`).join(", ")}, from the site's department-wise IPP sheet; it comes out of output per head, not the plan.`);
     if (without.length) grey.push(`No minimum crew is assumed for ${without.join(" and ")}: the site has no department-wise crew sheet yet, so supervisors and DEOs sit in output per head.`); }
-  grey.push("Absenteeism is an assumed 10 %, not measured. Attrition is not modelled.");
+  grey.push("Ideal is what the units processed needed at the norm; plan is what the projection asked for. Both cost head-days present at the site-month rate, as actual, so they compare. Heads on roll carry an assumed 10 % absenteeism allowance (not measured), which costs nothing. Attrition is not modelled.");
   if (fn !== "inwards") grey.push("Work held up by issues is not recorded for this function.");
   if (left.length || dropped.length) grey.push(`The manpower gap leaves out ${[left.length ? spans(left, sites) : "", dropped.length ? (mode === "day" ? `${dropped.length} days` : spans(dropped.flatMap((k) => sites.map((s) => `${s}|${k}`)), sites)) : ""].filter(Boolean).join(" and ")}, which lack a norm, a projection, attendance or processed volume.`);
   if (fn === "b2c_shopify") {
@@ -217,14 +217,17 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   const volOf = (key: string) => { const v = sites.map((s) => n.volume[`${s}|${key}`]); return v.every((x) => x != null) ? v.reduce<number>((a, x) => a + x!, 0) : null; };
   const both = points.filter((p) => p.actualCost != null && p.idealCost != null);
   if (both.length) {
-    const a = both.reduce((x, p) => x + p.actualCost!, 0), i = both.reduce((x, p) => x + p.idealCost!, 0);
-    summary.push(`Manpower cost ${inr(a)} against ${inr(i)} at ideal heads, ${inr(Math.abs(a - i))} ${a >= i ? "more" : "less"}.`);
-    // ₹/unit: month on month over Processing's units (as AOP › Processing), day on day over scanned output
-    const unitsOf = (p: Point) => (mode === "month" ? volOf(p.key) : p.processed);
-    // actual ₹ over the units of the same days (Point.actualUnits); ideal ₹ covers every day, so over the whole volume
-    const units = both.filter((p) => unitsOf(p) && p.actualUnits);
-    const u = units.reduce((x, p) => x + unitsOf(p)!, 0), au = units.reduce((x, p) => x + p.actualUnits!, 0);
-    if (u && au) summary.push(`That is ₹${(units.reduce((x, p) => x + p.actualCost!, 0) / au).toFixed(2)} per unit against ₹${(units.reduce((x, p) => x + p.idealCost!, 0) / u).toFixed(2)} at ideal heads.`);
+    // actual and ideal over the same days and units (Point.actualUnits): ideal = what those units needed at the norm
+    const a = both.reduce((x, p) => x + p.actualCost!, 0), i = both.reduce((x, p) => x + p.idealCost!, 0), u = both.reduce((x, p) => x + (p.actualUnits ?? 0), 0);
+    summary.push(`Manpower cost ${inr(a)} against ${inr(i)} for the same units at the norm, ${inr(Math.abs(a - i))} ${a >= i ? "more" : "less"}.`);
+    if (u && both.every((p) => p.actualUnits)) summary.push(`That is ₹${(a / u).toFixed(2)} per unit against ₹${(i / u).toFixed(2)} at the norm.`);
+    const idle = gap.find((g) => g.cause === "volume")?.rupees;
+    if (idle) summary.push(`${inr(idle)} of it is heads rostered for projected volume that did not come.`);
+  }
+  const planned = points.filter((p) => p.planCost != null && p.projected);
+  if (planned.length) {
+    const c = planned.reduce((x, p) => x + p.planCost!, 0), pu = planned.reduce((x, p) => x + p.projected!, 0);
+    summary.push(`The projection of ${n0(pu)} units planned ${inr(c)} of heads, ₹${(c / pu).toFixed(2)} per projected unit.`);
   }
 
   // B2B Retail: "Rulebook followed" (store orders on their rulebook days; ideal stays on the plan) and cross-zone freight
@@ -236,8 +239,9 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
     // heads needed for the actual orders = ideal maths on the order peak (as placed vs re-timed)
     const asIs = pointsOf(mode, rows.map((r) => ({ ...r, projected: r.received })), n, from, to);
     const reNeed = pointsOf(mode, retimed.map((r) => ({ ...r, projected: r.received })), n, from, to);
-    const needed = reNeed.map((p, i) => ({ key: p.key, asIsHeads: asIs[i]!.idealHeads, asIsCost: asIs[i]!.idealCost, heads: p.idealHeads, cost: p.idealCost }));
-    const paired = reNeed.map((p, i) => [asIs[i]!, p] as const).filter(([a, b]) => a.idealCost != null && b.idealCost != null);
+    // sized as a plan is: the orders' planned day (average + half the gap to the peak) ÷ units per head
+    const needed = reNeed.map((p, i) => ({ key: p.key, asIsHeads: asIs[i]!.planHeads, asIsCost: asIs[i]!.planCost, heads: p.planHeads, cost: p.planCost }));
+    const paired = reNeed.map((p, i) => [asIs[i]!, p] as const).filter(([a, b]) => a.planCost != null && b.planCost != null);
     // cross-zone ₹ over the same periods: whole paired months (month view), or each month's ₹ shared by the window's processed units (day view)
     const pm = [...new Set(paired.map(([a]) => mk(a.key)))];
     const units = mode === "month" ? (paired.every(([a]) => volOf(a.key) != null) ? sumN(paired.map(([a]) => volOf(a.key))) : null) : sumN(paired.map(([a]) => a.processed));
@@ -248,7 +252,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
       return unitShare(r, whole, sumN(paired.filter(([a]) => mk(a.key) === m).map(([a]) => a.processed)));
     });
     const czNull = pm.filter((_, i) => czParts[i] == null), freightMissing = czNull.length ? spans(czNull.map((m) => `${sites[0]}|${m}`), [sites[0]!]) : null;
-    const d = scenarioDelta(paired.map(([a, b]) => ({ asIsCost: a.idealCost!, cost: b.idealCost! })), czParts, units);
+    const d = scenarioDelta(paired.map(([a, b]) => ({ asIsCost: a.planCost!, cost: b.planCost! })), czParts, units);
     scenario = { points: pointsOf(mode, retimed, n, from, to), needed, ...d, freightMissing };
     logisticsGap = [
       { cause: "cross_zone", rupees: cz.rupees, note: cz.crossUnits == null ? "no LR file for these months" : cz.rupees == null ? `${n0(cz.crossUnits)} units sent to stores in the other warehouse's zone`
@@ -257,7 +261,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
         : `${n0(cz.eastWest.units)} units to East / West stores went from the warehouse whose lane cost more that month` },
       { cause: "other", rupees: null, note: "there is no ideal retail freight to set the rest against" },
     ];
-    const out = reNeed.filter((p, i) => p.idealCost == null || asIs[i]!.idealCost == null).map((p) => p.key);
+    const out = reNeed.filter((p, i) => p.planCost == null || asIs[i]!.planCost == null).map((p) => p.key);
     if (!paired.length) grey.push("The rulebook scenario is blank: no period here has store orders with a norm and salary.");
     else if (out.length) grey.push(`The rulebook scenario leaves out ${mode === "day" ? `${out.length} days` : spans(out.flatMap((k) => sites.map((s) => `${s}|${k}`)), sites)} with no store orders, norm or salary.`);
     if (cz.unpriced.length) grey.push(`Cross-zone freight leaves out ${cz.unpriced.join(", ")}, which have no rate in the LR file.`);

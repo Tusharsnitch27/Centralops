@@ -119,24 +119,24 @@ export async function bootstrap(rawQ: RunQ) {
     await setSetting("seed.sop_plan_daily_orders", "v1");
     console.log("[seed] S&OP daily order-level plans (B2C) loaded");
   }
-  // v3: S&OP_Projection_FY'27 (2).xlsx — B2C item + order plans Apr 2026 – Jan 2027; monthly B2C review plan = the sheet for every month
-  if ((await setting("seed.sop_plan_b2c")) !== "v3") {
+  // v4: S&OP_Projection_FY'27 (Drive, edited 3 Dec 2026; scripts/extract-sop-plans.mjs) — Dec 2026 B2C revised, Shopify planned for Dec
+  if ((await setting("seed.sop_plan_b2c")) !== "v4") {
     await rawQ("begin");
     try {
       await reloadSopB2cPlan(rawQ, "items");
       await reloadSopB2cPlan(rawQ, "orders");
-      await setSetting("seed.sop_plan_b2c", "v3");
+      await setSetting("seed.sop_plan_b2c", "v4");
       await rawQ("commit");
     } catch (e) { await rawQ("rollback"); throw e; }
-    console.log("[seed] S&OP B2C item + order plans reloaded (v3)");
+    console.log("[seed] S&OP B2C item + order plans reloaded (v4)");
   }
   // B2B marketplace (month totals, 50/50 South / North) + retail forward (day plan → week rows), from S&OP_Projection_FY'27 (2).xlsx
-  if ((await setting("seed.sop_plan_b2b_mp")) !== "v2") {
+  if ((await setting("seed.sop_plan_b2b_mp")) !== "v3") {
     await rawQ("begin");
     try {
       await reloadSopB2bMpPlan(rawQ);
       await reloadSopRetailPlan(rawQ);
-      await setSetting("seed.sop_plan_b2b_mp", "v2");
+      await setSetting("seed.sop_plan_b2b_mp", "v3");
       await rawQ("commit");
     } catch (e) { await rawQ("rollback"); throw e; }
     console.log("[seed] S&OP B2B marketplace + retail plans loaded from the projection sheet");
@@ -150,20 +150,20 @@ export async function bootstrap(rawQ: RunQ) {
     } catch (e) { await rawQ("rollback"); throw e; }
     console.log("[seed] S&OP returns plan (B2C, B2B) loaded from the projection sheet");
   }
-  if ((await setting("seed.sop_plan_inward")) !== "v2") {
+  if ((await setting("seed.sop_plan_inward")) !== "v3") {
     await rawQ("begin");
     try {
       await reloadSopInwardPlan(rawQ);
-      await setSetting("seed.sop_plan_inward", "v2");
+      await setSetting("seed.sop_plan_inward", "v3");
       await rawQ("commit");
     } catch (e) { await rawQ("rollback"); throw e; }
     console.log("[seed] S&OP inward plans (category, pre-pack, category-wise) loaded from the projection sheet");
   }
-  if ((await setting("seed.sop_sheet_inputs")) !== "v2") {
+  if ((await setting("seed.sop_sheet_inputs")) !== "v3") {
     await rawQ("begin");
     try {
       await loadSopSheetInputs(rawQ);
-      await setSetting("seed.sop_sheet_inputs", "v2");
+      await setSetting("seed.sop_sheet_inputs", "v3");
       await rawQ("commit");
     } catch (e) { await rawQ("rollback"); throw e; }
     console.log("[seed] S&OP inputs Nov 2026 – Jan 2027 entered from the projection sheet");

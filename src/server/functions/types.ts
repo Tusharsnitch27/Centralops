@@ -9,11 +9,14 @@ export interface DayRow { day: string; site: "South" | "North"; projected: numbe
 export type Cause = "plan_peak" | "volume" | "held_up" | "adhoc" | "below_ipp" | "absenteeism" | "cross_zone" | "dearer_wh" | "courier_rate" | "other";
 export interface GapPart { cause: Cause; rupees: number | null; note: string }
 export interface Point { key: string; projected: number | null; received: number | null; processed: number | null; issues: number | null;
+  /** ideal = what the processed units needed at the norm (units ÷ units per head + crew), over the days and units the actual ₹ covers */
   idealHeads: number | null; actualHeads: number | null; idealCost: number | null; actualCost: number | null;
   costPerUnit: number | null; idealCostPerUnit: number | null; overlay: number | null;
+  /** plan = what the projection asked for (its planned day ÷ units per head + crew) over every day; ₹ / unit on projected units */
+  planHeads: number | null; planCost: number | null; planCostPerUnit: number | null;
   /** units the actual ₹ per unit divides by: month = Processing's volume over the days the actual ₹ covers; day = processed */
   actualUnits: number | null;
-  /** month view only: the average day's ideal (month projection ÷ calendar days ÷ units per head) and its ₹ at the site-month rate */
+  /** month view only: the plan's average day (month projection ÷ calendar days ÷ units per head) and its ₹ at the site-month rate */
   avgHeads?: number | null; avgCost?: number | null }
 export interface FunctionView { fn: FnKey; site: FnSite; mode: FnMode; points: Point[]; manpowerGap: GapPart[]; logisticsGap: GapPart[] | null;
   summary: string[]; grey: string[];

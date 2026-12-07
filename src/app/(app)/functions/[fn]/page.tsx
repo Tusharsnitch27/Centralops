@@ -22,8 +22,8 @@ export async function generateMetadata({ params }: { params: Promise<{ fn: strin
 }
 const RECEIVED: Record<FnKey, string> = { inwards: "Received", b2c_shopify: "Orders", b2c_marketplace: "Orders", b2b_retail: "Store orders", b2b_marketplace: "Orders", b2c_returns: "Returns received (packets)", b2b_returns: "Received" };
 const OVERLAY: Partial<Record<FnKey, string>> = { b2c_shopify: "Within SLA", b2c_marketplace: "Within SLA", b2b_retail: "Ordered in rulebook window" };
-const CAUSE: Record<Cause, string> = { plan_peak: "Plan's cover above the average day", volume: "Volume vs projection", held_up: "Work held up by issues", adhoc: "Ad-hoc work (outside BAU)", below_ipp: "Output per head against the norm",
-  absenteeism: "Absenteeism above 10 %", cross_zone: "Cross-zone freight (North / South stores)", dearer_wh: "East / West shipped from the dearer warehouse", courier_rate: "Courier rates", other: "Other" };
+const CAUSE: Record<Cause, string> = { plan_peak: "Idle: plan's cover for the busiest days", volume: "Idle: projected volume that did not come", held_up: "Work held up by issues", adhoc: "Ad-hoc work (outside BAU)", below_ipp: "Output per head below the norm",
+  absenteeism: "Absenteeism", cross_zone: "Cross-zone freight (North / South stores)", dearer_wh: "East / West shipped from the dearer warehouse", courier_rate: "Courier rates", other: "Other" };
 
 /** Functions › one function: volume against ideal and actual manpower cost (chart first), the cost gap by cause on demand, what explains it,
  *  and the category split. Filters (site, view, cycle, Rulebook scenario) live in the query string. */
@@ -46,7 +46,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
   const moved = rulebook && view.scenario ? new Map(view.scenario.points.map((p) => [p.key, p.received])) : null;
   const need = rulebook && view.scenario ? new Map(view.scenario.needed.map((x) => [x.key, x])) : null;
   const data: FnChartPoint[] = view.points.map((p) => ({ label: label(p.key), projected: p.projected, received: moved ? moved.get(p.key) ?? null : p.received,
-    processed: p.processed, issues: p.issues, idealHeads: p.idealHeads, actualHeads: p.actualHeads, costPerUnit: p.costPerUnit, idealCostPerUnit: p.idealCostPerUnit, overlay: p.overlay, avgHeads: p.avgHeads, avgCost: p.avgCost,
+    processed: p.processed, issues: p.issues, idealHeads: p.idealHeads, actualHeads: p.actualHeads, costPerUnit: p.costPerUnit, idealCostPerUnit: p.idealCostPerUnit, overlay: p.overlay, avgHeads: p.avgHeads, avgCost: p.avgCost, planHeads: p.planHeads, planCostPerUnit: p.planCostPerUnit,
     ...(need ? { neededAsIs: need.get(p.key)?.asIsHeads ?? null, neededRulebook: need.get(p.key)?.heads ?? null, asPlaced: p.received } : {}) }));
 
   return (

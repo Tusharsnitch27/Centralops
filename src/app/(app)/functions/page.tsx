@@ -25,17 +25,17 @@ function planLine(d: DodData) {
   const day = [...d.days].reverse().find((x) => d.rows[x]!.total.heads != null);
   if (!day) return null;
   const fns = Object.keys(OVERVIEW_FN) as FnKey[], depts = [...new Set(fns.map((f) => OVERVIEW_FN[f].dept))];
-  const sum = (dept: string, k: "heads" | "idealHeads") => sumAll(fns.filter((f) => OVERVIEW_FN[f].dept === dept).map((f) => d.rows[day]![f][k]));
-  return { day, depts: depts.map((dept) => ({ dept, present: sum(dept, "heads"), needed: sum(dept, "idealHeads") })) };
+  const sum = (dept: string, k: "heads" | "planHeads") => sumAll(fns.filter((f) => OVERVIEW_FN[f].dept === dept).map((f) => d.rows[day]![f][k]));
+  return { day, depts: depts.map((dept) => ({ dept, present: sum(dept, "heads"), needed: sum(dept, "planHeads") })) };
 }
 
-/** Ideal per function over the window, from the projections: heads a day = Σ that day's ideal ÷ days with one; ₹ per item = Σ ideal ₹ ÷ Σ
- *  projected items over days that have both. */
+/** Ideal per function over the window, for the items handled: heads a day = Σ that day's ideal ÷ days with one; ₹ per item = Σ ideal ₹ ÷ Σ
+ *  items handled over days that have both. */
 type Ideal = { heads: number | null; perItem: number | null };
 function idealBy(d: DodData): Partial<Record<Key, Ideal>> {
   return Object.fromEntries((Object.keys(OVERVIEW_FN) as FnKey[]).map((fn) => {
-    const cs = d.days.map((x) => d.rows[x]![fn]), hs = cs.filter((c) => c.idealHeads != null), both = cs.filter((c) => c.idealCost != null && c.projected);
-    const items = both.reduce((a, c) => a + c.projected!, 0);
+    const cs = d.days.map((x) => d.rows[x]![fn]), hs = cs.filter((c) => c.idealHeads != null), both = cs.filter((c) => c.idealCost != null && c.txn);
+    const items = both.reduce((a, c) => a + c.txn!, 0);
     return [fn, { heads: hs.length ? hs.reduce((a, c) => a + c.idealHeads!, 0) / hs.length : null, perItem: items ? both.reduce((a, c) => a + c.idealCost!, 0) / items : null }];
   }));
 }
@@ -163,8 +163,8 @@ function FunctionTable({ d, q, ideal }: { d: OverviewData; q: Parameters<typeof 
     <Section open title="By function">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[1080px]">
-          <thead><tr><th>Function · counts</th><th className="text-right">Heads a day</th><th className="text-right" title="Projected items ÷ units per head, plus the minimum crew">Ideal heads</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th>
-            <th className="text-right" title="Packages dispatched / putaway lines">Packages / lines</th><th className="text-right">Items / head-day</th><th className="text-right">Cost</th><th className="text-right">₹ per item</th><th className="text-right" title="Ideal ₹ ÷ projected items">Ideal ₹ per item</th><th className="text-right">Coverage</th>
+          <thead><tr><th>Function · counts</th><th className="text-right">Heads a day</th><th className="text-right" title="Items handled ÷ units per head, plus the minimum crew">Ideal heads</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th>
+            <th className="text-right" title="Packages dispatched / putaway lines">Packages / lines</th><th className="text-right">Items / head-day</th><th className="text-right">Cost</th><th className="text-right">₹ per item</th><th className="text-right" title="Ideal ₹ ÷ items handled">Ideal ₹ per item</th><th className="text-right">Coverage</th>
             <th className="text-right" title="Share on time against each function's SLA. B2B Marketplace has none.">SLA</th></tr></thead>
           <tbody>{ROWS.map(row)}</tbody>
         </table>
@@ -211,11 +211,12 @@ function MonthTable({ d }: { d: OverviewData }) {
 function Definitions() {
   return (
     <ul className="list-disc space-y-1 px-4 py-3 pl-9 text-[12.5px] text-ink-2">
-      <li>Ideal: that day's projected items ÷ units per head (IPP), plus the minimum crew. Tint compares actual with it.</li>
+      <li>Ideal: that day's items handled ÷ units per head (IPP), plus the minimum crew: the heads the work done needed at the norm. Tint compares actual with it.</li>
+      <li>Plan: the same for that day's projected items, what the attendance app staffs to. When volume comes in below the projection, heads rostered to the plan sit idle; that cost shows on each function's page as idle on the projection.</li>
       <li>Heads: people present per day from attendance, each department once. A month is the average over days with attendance.</li>
       <li>B2C and B2B Forward heads are split between channels by each month's volume (items dispatched ÷ units per head).</li>
       <li>Heads are whole people, rounded up.</li>
-      <li>Ideal ₹ per item: ideal heads (projected items ÷ units per head, plus the minimum crew) × the day's rate, ÷ projected items.</li>
+      <li>Ideal ₹ per item: ideal heads × the day's rate, ÷ items handled. It does not move with the projection.</li>
       <li>Items handled: pieces put away, items dispatched, pieces moved in inventory audits. The total counts an item at every step.</li>
       <li>Packages / lines: UC packages dispatched; putaway lines (one SKU into one bin).</li>
       <li>Manpower cost: WH payroll sheet (Quess + Keka, before GST) where it has the month, else Cost Master, else salary calculation (head-days × salary master ÷ 23, no OT), marked *.</li>

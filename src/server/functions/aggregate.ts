@@ -131,56 +131,63 @@ function idealBySiteMonth(rows: DayRow[], uph: ByMonth, wd?: ByMonth, crew?: Rec
 }
 
 /**
- * Rows → points. Actual ₹ per day = present heads × salary ÷ 23 (Processing's basis); ideal ₹ per day = on-roll ideal × salary ÷ days in
- * the month. Heads: day = present heads that day; month = present per captured day × days in month ÷ 23 (Processing's roster heads).
- * `rows` must cover whole months (the peak is the month's); only days in [from, to] become points. Month ₹/unit divides by `volume`
- * (Processing's units per site × month) when given — a month without it has no ₹/unit; day ₹/unit divides by scanned output.
- * Actual ₹/unit takes the volume over the same days as the ₹: × Processing's share, or (no Processing ₹) × attendance days ÷ the
- * month's days in the window; ideal ₹ covers every day, so ideal ₹/unit takes the whole volume.
+ * Rows → points (Malhar M, 7 Dec 2026). Every ₹ is head-days present × the site-month rate (salary ÷ 23), so actual, ideal and plan compare:
+ *  actual = present heads; ideal = the heads the processed units needed at the norm (units ÷ units per head + the minimum crew's daily presence),
+ *  over the days actual ₹ covers and on the same units, so ideal ₹ / unit never moves with the projection; plan = the heads the projection asked for
+ *  (idealBySiteMonth: the planned day), over every day of the window, ₹ / unit on projected units. Heads: day = on the floor; month = on roll
+ *  (present per captured day × days in month ÷ 23; ideal and plan: weekly-off cover and the 10 % allowance, which size heads but cost nothing).
+ * `rows` must cover whole months (the plan's peak is the month's); only days in [from, to] become points. Month units = `volume` (Processing's
+ * units per site × month) over the share of the month the actual ₹ covers (Processing's share, else attendance days ÷ the month's days in the
+ * window); a month without it has no ₹ / unit. Day units = processed.
  */
 function toPoints(mode: "day" | "month", rows: DayRow[], uph: ByMonth, salary: number | ByMonth, from = "0000", to = "9999", actuals?: Actuals, wd?: ByMonth, keep?: (r: DayRow) => boolean, volume?: ByMonth, crew?: Record<string, number | null>): Point[] {
-  const ideal = idealBySiteMonth(rows, uph, wd, crew);
+  const plan = idealBySiteMonth(rows, uph, wd, crew);
   const win = rows.filter((r) => r.day >= from && r.day <= to && (!keep || keep(r))); // peaks still use every row
-  const groups = new Map<string, DayRow[]>(), vols = new Map<string, number | null>(), aUnits = new Map<string, number | null>();
+  const groups = new Map<string, DayRow[]>();
   for (const r of win) { const k = mode === "day" ? r.day : monthKey(r.day); groups.set(k, [...(groups.get(k) ?? []), r]); }
   const pts = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, rs]) => {
     const sites = [...new Set(rs.map((r) => r.site))];
-    const month = monthKey(rs[0]!.day), sal = (site: string) => at(salary, site, month);
-    const idl = sites.map((s) => ideal.get(`${s}|${month}`) ?? null);
+    const month = monthKey(rs[0]!.day), dim = daysIn(month), sal = (site: string) => at(salary, site, month);
     const fixed = (s: string) => (mode === "month" ? actuals?.[`${s}|${month}`] : undefined);
-    if (mode === "month" && volume) {
-      vols.set(key, sumAll(sites.map((s) => at(volume, s, month))));
-      aUnits.set(key, sumAll(sites.map((s) => {
-        const v = at(volume, s, month), f = fixed(s), mine = rs.filter((r) => r.site === s);
-        return v == null ? null : f?.cost != null ? v * (f.share ?? 1) : (v * mine.filter((r) => r.presentHeads != null).length) / mine.length;
-      })));
-    }
     // across sites a part missing on either site is missing for Both (never half the cost or volume)
     const bySite = (s: string, v: (r: DayRow) => number | null) => sumN(rs.filter((r) => r.site === s).map(v));
-    const actualCost = sumAll(sites.map((s) => fixed(s)?.cost ?? bySite(s, (r) => (r.presentHeads == null || sal(s) == null ? null : (r.presentHeads * sal(s)!) / 23))));
-    const idealCost = sumAll(rs.map((r) => { const i = ideal.get(`${r.site}|${month}`), s = sal(r.site); return i && s != null ? (i.roll * s) / daysIn(month) : null; }));
-    const actualHeads = mode === "day" ? sumAll(sites.map((s) => bySite(s, (r) => r.presentHeads))) : sumAll(sites.map((s) => {
-      const h = rs.filter((r) => r.site === s && r.presentHeads != null);
-      return fixed(s)?.heads ?? (h.length ? (h.reduce((a, r) => a + r.presentHeads!, 0) / h.length) * (daysIn(month) / 23) : null);
-    }));
+    const per = sites.map((s) => {
+      const mine = rs.filter((r) => r.site === s), cov = mine.filter((r) => r.presentHeads != null), f = fixed(s), u = at(uph, s, month), sl = sal(s);
+      const w = (wd && at(wd, s, month)) || 23, c = crew?.[s] ?? 0, p = plan.get(`${s}|${month}`) ?? null;
+      // the days the actual ₹ covers, and the units processed over them
+      const covDays = f?.cost != null ? mine.length * (f.share ?? 1) : cov.length;
+      const v = mode === "month" && volume ? at(volume, s, month) : undefined;
+      const units = v !== undefined ? (v == null ? null : f?.cost != null ? v * (f.share ?? 1) : (v * cov.length) / mine.length) : sumN(cov.map((r) => r.processed));
+      const idealHd = units == null || !u ? null : units / u + (c * w * covDays) / dim;
+      const idealHeads = idealHd == null ? null : mode === "day" ? idealHd : !covDays ? null : (onRoll(units! / covDays, u, dim, w) ?? 0) + c;
+      return {
+        units, idealHeads, idealCost: idealHd == null || sl == null ? null : (idealHd * sl) / 23,
+        planHeads: p == null ? null : mode === "day" ? p.floor : p.roll,
+        planCost: p == null || sl == null ? null : (p.floor * sl * mine.length) / 23,
+        actualCost: f?.cost ?? bySite(s, (r) => (r.presentHeads == null || sl == null ? null : (r.presentHeads * sl) / 23)),
+        actualHeads: mode === "day" ? bySite(s, (r) => r.presentHeads) : f?.heads ?? (cov.length ? (cov.reduce((a, r) => a + r.presentHeads!, 0) / cov.length) * (dim / 23) : null),
+      };
+    });
+    const tot = (k: keyof (typeof per)[number]) => sumAll(per.map((x) => x[k]));
     const base = rs.filter((r) => r.overlay != null && (r.overlayBase ?? 0) > 0), baseSum = base.reduce((a, r) => a + r.overlayBase!, 0);
     return {
       key, projected: sumAll(sites.map((s) => bySite(s, (r) => r.projected))), received: sumAll(sites.map((s) => bySite(s, (r) => r.received))),
-      processed: sumAll(sites.map((s) => bySite(s, (r) => r.processed))), issues: sumAll(sites.map((s) => bySite(s, (r) => r.issues))), idealHeads: sumAll(idl.map((i) => (i == null ? null : mode === "day" ? i.floor : i.roll))), actualHeads, idealCost, actualCost,
-      costPerUnit: null as number | null, idealCostPerUnit: null as number | null, actualUnits: null as number | null,
+      processed: sumAll(sites.map((s) => bySite(s, (r) => r.processed))), issues: sumAll(sites.map((s) => bySite(s, (r) => r.issues))),
+      idealHeads: tot("idealHeads"), actualHeads: tot("actualHeads"), idealCost: tot("idealCost"), actualCost: tot("actualCost"),
+      planHeads: tot("planHeads"), planCost: tot("planCost"), planCostPerUnit: null as number | null,
+      costPerUnit: null as number | null, idealCostPerUnit: null as number | null, actualUnits: tot("units"),
       overlay: baseSum ? base.reduce((a, r) => a + r.overlay! * r.overlayBase!, 0) / baseSum : null,
     };
   });
-  const med = median(pts.map((p) => p.processed).filter((x): x is number => x != null));
+  const med = mode === "day" ? median(pts.map((p) => p.processed).filter((x): x is number => x != null)) : 0;
   for (const p of pts) {
-    const month = vols.has(p.key), m = month ? 0 : med;
-    p.actualUnits = month ? aUnits.get(p.key) ?? null : p.processed;
-    p.costPerUnit = perUnit(p.actualCost, p.actualUnits, m); p.idealCostPerUnit = perUnit(p.idealCost, month ? vols.get(p.key) ?? null : p.processed, m);
+    p.costPerUnit = perUnit(p.actualCost, p.actualUnits, med); p.idealCostPerUnit = perUnit(p.idealCost, p.actualUnits, med);
+    p.planCostPerUnit = perUnit(p.planCost, p.projected, 0);
   }
   return pts;
 }
 
-/** Day view: ideal heads on the floor (against present heads); ideal ₹ is the month's on-roll cost per day. */
+/** Day view: heads on the floor; ideal = that day's processed units at the norm, plan = the month's planned day. */
 export const toDayPoints = (rows: DayRow[], uph: ByMonth, salary: number | ByMonth, from?: string, to?: string, wd?: ByMonth, crew?: Record<string, number | null>) => toPoints("day", rows, uph, salary, from, to, undefined, wd, undefined, undefined, crew);
 /** `actuals` ("South|2026-10" → Processing's heads and ₹ for the month) replace the attendance figure, and `volume` (Processing's units) is the ₹/unit base, so months tie to AOP › Processing. */
 export const toMonthPoints = (rows: DayRow[], uph: ByMonth, salary: number | ByMonth, from?: string, to?: string, actuals?: Actuals, wd?: ByMonth, volume?: ByMonth, crew?: Record<string, number | null>) => toPoints("month", rows, uph, salary, from, to, actuals, wd, undefined, volume, crew);
@@ -188,30 +195,32 @@ export const toMonthPoints = (rows: DayRow[], uph: ByMonth, salary: number | ByM
 /**
  * Manpower gap for the window, per site × month segment, summed by cause. Only periods whose chart point has both actual and ideal ₹
  * count (the summary's pairing), so Σ causes = Σ paired (actual − ideal). `dropped` = the points left out; `left` = site-months with no
- * norm, salary, projection or processed volume.
+ * norm, salary, projection or processed volume. Month view: pass the chart's `volume`.
  */
 export function windowGap(mode: "day" | "month", rows: DayRow[], uph: ByMonth, salary: number | ByMonth, sites: string[], from: string, to: string,
-  o: { actuals?: Actuals; wd?: ByMonth; heldUp?: boolean; adhoc?: ByMonth; crew?: Record<string, number | null> } = {}) {
-  const acts = mode === "month" ? o.actuals : undefined;
-  const pts = toPoints(mode, rows, uph, salary, from, to, acts, o.wd, undefined, undefined, o.crew);
+  o: { actuals?: Actuals; wd?: ByMonth; heldUp?: boolean; adhoc?: ByMonth; crew?: Record<string, number | null>; volume?: ByMonth } = {}) {
+  const acts = mode === "month" ? o.actuals : undefined, vol = mode === "month" ? o.volume : undefined; // the chart's units, so Σ causes = Σ (actual − ideal)
+  const pts = toPoints(mode, rows, uph, salary, from, to, acts, o.wd, undefined, vol, o.crew);
   const paired = new Set(pts.filter((p) => p.actualCost != null && p.idealCost != null).map((p) => p.key));
   const inWin = (d: string) => d >= from && d <= to, keyOf = (d: string) => (mode === "day" ? d : monthKey(d));
   const parts: GapPart[][] = [], left: string[] = [], segs: { key: string; parts: GapPart[] }[] = [];
   for (const s of sites) {
     const mine = rows.filter((r) => r.site === s);
-    for (const seg of toPoints("month", mine, uph, salary, from, to, acts, o.wd, (r) => paired.has(keyOf(r.day)), undefined, o.crew)) {
+    for (const seg of toPoints("month", mine, uph, salary, from, to, acts, o.wd, (r) => paired.has(keyOf(r.day)), vol, o.crew)) {
       const u = at(uph, s, seg.key), sal = at(salary, s, seg.key);
       const win = mine.filter((r) => monthKey(r.day) === seg.key && inWin(r.day) && paired.has(keyOf(r.day)));
-      const proj = monthStats(rows.filter((r) => r.site === s && monthKey(r.day) === seg.key).map((r) => r.projected)), days = win.filter((r) => r.processed != null).length;
-      if (!u || !sal || !proj || !days || seg.idealCost == null || seg.actualCost == null || seg.processed == null) { left.push(`${s}|${seg.key}`); continue; }
+      const proj = monthStats(rows.filter((r) => r.site === s && monthKey(r.day) === seg.key).map((r) => r.projected));
+      const covDays = win.filter((r) => r.presentHeads != null).length, dim = daysIn(seg.key), w = (o.wd && at(o.wd, s, seg.key)) || 23, crewDaily = ((o.crew?.[s] ?? 0) * w) / dim;
+      const planDayHeads = idealHeads(planDay(proj), u)?.floor;
+      if (!u || !sal || !proj || !covDays || planDayHeads == null || seg.idealCost == null || seg.actualCost == null) { left.push(`${s}|${seg.key}`); continue; }
       const issueDays = win.filter((r) => r.issues != null);
       const held = o.heldUp && issueDays.length ? issueDays.filter((r) => r.issues! > 0 && r.processed != null).reduce((a, r) => a + Math.max(0, (r.received ?? 0) - (r.processed ?? 0)), 0) : null;
-      // head-days at ₹ salary ÷ 23: ideal and actual exactly as the chart costs them
       // ad-hoc man-days are recorded per month: the window's share of the month's days. ponytail: pro rata by days, not by each task's dates.
       const ad = o.adhoc ? at(o.adhoc, s, seg.key) : null;
-      parts.push(manpowerGap({ salary: sal, uph: u, projAvg: proj.avg, days, processed: seg.processed, heldUpUnits: held,
-        actualHeadDays: (seg.actualCost * 23) / sal, idealHeadDays: (seg.idealCost * 23) / sal, adhocHeadDays: ad == null ? null : (ad * win.length) / daysIn(seg.key),
-        crewHeadDays: o.crew?.[s] ? (o.crew[s]! * 23 * win.length) / daysIn(seg.key) : null })); // the crew's head-days as the ideal costs them
+      // head-days present over the days the actual ₹ covers: actual and ideal exactly as the chart costs them, the plan over the same days
+      parts.push(manpowerGap({ salary: sal, actualHeadDays: (seg.actualCost * 23) / sal, idealHeadDays: (seg.idealCost * 23) / sal,
+        planAvgHeadDays: (proj.avg / u + crewDaily) * covDays, planHeadDays: (planDayHeads + crewDaily) * covDays,
+        heldUpHeadDays: held == null ? null : held / u, adhocHeadDays: ad == null ? null : (ad * win.length) / dim }));
       segs.push({ key: `${s}|${seg.key}`, parts: parts.at(-1)! });
     }
   }

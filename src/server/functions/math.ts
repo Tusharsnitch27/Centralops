@@ -28,30 +28,28 @@ export function monthStats(values: (number | null)[]): { peak: number; avg: numb
 import type { GapPart } from "./types";
 
 /**
- * Splits actual − ideal (head-days × ₹ salary ÷ 23) into causes that add up, walking ideal → plan average → processed → actual:
- *  plan_peak = Pavg − I (I = ideal head-days, Pavg = projected average day ÷ uph × days), volume = N − Pavg (N = processed ÷ uph),
- *  held_up = H (held-up units ÷ uph; null when unknown, then it sits in below_ipp), adhoc = D (man-days on ad-hoc work outside BAU, from
- *  the justification workbook; null when none is recorded), below_ipp = A − N − H − D − C. C = the minimum crew's head-days (teams.ts), in the ideal
- *  and in the actual alike: plan_peak compares workload with workload (Pavg − (I − C)) and the crew, who process nothing, leave output per head.
+ * Splits actual − ideal head-days (× ₹ per head-day = salary ÷ 23) into causes that add up exactly (Malhar M, 7 Dec 2026). Every figure is
+ * head-days present, the one basis actual ₹ uses: S = ideal (processed units ÷ units per head + the minimum crew), A = actual present,
+ * Pavg = the projected average day's need, P = the plan's (Pavg + its cover for the busiest days). From S up to A:
+ *  held_up and adhoc first (measured: heads idle on held-up units, man-days on work outside BAU); then of what is left, idle on the projection
+ *  (volume) = heads the projection asked for that the volume never needed, min(left, Pavg − S); then the plan's peak cover (plan_peak),
+ *  min(rest, P − max(Pavg, S)); below_ipp = the remainder — heads beyond the plan and the work, or (a minus) more units per head than the norm.
+ *  Idle is only counted up to the heads actually present: a site that staffed below the plan carries no idle cost for it.
  */
-export function manpowerGap(i: { salary: number; uph: number; projAvg: number; days: number; processed: number; heldUpUnits: number | null;
-  actualHeadDays: number; idealHeadDays: number; adhocHeadDays?: number | null; crewHeadDays?: number | null }): GapPart[] {
-  const r = i.salary / 23, A = i.actualHeadDays, I = i.idealHeadDays;
-  const pavg = (i.projAvg / i.uph) * i.days, need = i.processed / i.uph;
-  const held = i.heldUpUnits == null ? null : i.heldUpUnits / i.uph;
-  const adhoc = i.adhocHeadDays ?? null;
-  const crew = i.crewHeadDays ?? 0;
-  const plan = pavg - (I - crew), volume = need - pavg, below = A - need - (held ?? 0) - (adhoc ?? 0) - crew;
-  const other = (A - I) - (plan + volume + (held ?? 0) + (adhoc ?? 0) + below);
+export function manpowerGap(i: { salary: number; actualHeadDays: number; idealHeadDays: number; planAvgHeadDays: number; planHeadDays: number;
+  heldUpHeadDays: number | null; adhocHeadDays?: number | null }): GapPart[] {
+  const r = i.salary / 23, S = i.idealHeadDays, held = i.heldUpHeadDays, adhoc = i.adhocHeadDays ?? null;
+  const rest = i.actualHeadDays - S - (held ?? 0) - (adhoc ?? 0), idle = Math.max(0, rest);
+  const volume = Math.min(idle, Math.max(0, i.planAvgHeadDays - S));
+  const peak = Math.min(idle - volume, Math.max(0, i.planHeadDays - Math.max(i.planAvgHeadDays, S)));
   const R = (d: number | null) => (d == null ? null : d * r);
   return [
-    { cause: "plan_peak", rupees: R(plan), note: "a minus by design: the ideal carries heads above the average projected day (half the gap to the busiest day, plus the 10 % and weekly-off cover), which an average day does not need. It is not a saving on the floor; how the heads actually present performed is output per head below" },
-    { cause: "volume", rupees: R(volume), note: "processed volume against the projected average" },
+    { cause: "volume", rupees: R(volume), note: "heads rostered for projected volume that did not come: the projected average day above what was processed, up to the heads present. A cost of the projection, not of the floor" },
+    { cause: "plan_peak", rupees: R(peak), note: "heads the plan carries for its busiest days (half the gap from the average to the peak day) on days the work did not need them, up to the heads present" },
     { cause: "held_up", rupees: R(held), note: held == null ? "held-up units not available" : "heads idle on held-up units" },
     { cause: "adhoc", rupees: R(adhoc), note: adhoc == null ? "no ad-hoc work recorded" : "man-days on tasks outside BAU (re-tagging, re-stickering, physical counts …), from the justification workbook" },
-    { cause: "below_ipp", rupees: R(below), note: "units each head processed against the norm (a plus means fewer units per head)" },
-    { cause: "absenteeism", rupees: null, note: "not measured — 10 % allowance assumed" },
-    { cause: "other", rupees: R(other), note: "what the causes above don't explain" },
+    { cause: "below_ipp", rupees: R(rest - volume - peak), note: "heads present beyond the plan and the work: fewer units per head than the norm. A minus means more units per head than the norm" },
+    { cause: "absenteeism", rupees: null, note: "not a cost here: ₹ is per head-day present, so an absent head costs nothing; the 10 % allowance only sizes heads on roll" },
   ];
 }
 

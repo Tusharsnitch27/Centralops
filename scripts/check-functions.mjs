@@ -11,30 +11,38 @@ assert.equal(unitsPerHead([{ ipp: null, unit: "unit" }]), null);
 assert.deepEqual(idealHeads(10000, 512.82), { floor: 20, roll: 22 });
 assert.equal(idealHeads(null, 500), null);
 
-// ₹ per head-day = 23000 ÷ 23 = 1000. I 500, Pavg 9000 ÷ 500 × 23 = 414, N 200000 ÷ 500 = 400, H 5000 ÷ 500 = 10, A 600
-const input = { salary: 23000, uph: 500, projAvg: 9000, days: 23, processed: 200000, heldUpUnits: 5000, actualHeadDays: 600, idealHeadDays: 500 };
+// ₹ per head-day = 23000 ÷ 23 = 1000. Head-days present: ideal S 300 (processed ÷ uph + crew), projected average day Pavg 450, plan P 500,
+// actual A 480, held-up 10. Idle on the projection = min(170 left, 450 − 300) = 150, peak cover = min(20, 500 − 450) = 20, output per head 0
+const input = { salary: 23000, idealHeadDays: 300, planAvgHeadDays: 450, planHeadDays: 500, actualHeadDays: 480, heldUpHeadDays: 10 };
 const by = (g, c) => g.find((p) => p.cause === c);
 const total = (g) => g.reduce((a, p) => a + (p.rupees ?? 0), 0);
 const g = manpowerGap(input);
-close(by(g, "plan_peak").rupees, -86000);
-close(by(g, "volume").rupees, -14000);
+close(by(g, "volume").rupees, 150000);
+close(by(g, "plan_peak").rupees, 20000);
 close(by(g, "held_up").rupees, 10000);
-close(by(g, "below_ipp").rupees, 190000);
+close(by(g, "below_ipp").rupees, 0);
 assert.equal(by(g, "absenteeism").rupees, null);
-close(by(g, "other").rupees, 0);
-close(total(g), 100000); // = (A − I) × 1000 exactly
-assert.equal(by(g, "erratic"), undefined);
-const g2 = manpowerGap({ ...input, heldUpUnits: null });
-assert.equal(by(g2, "held_up").rupees, null);
-close(by(g2, "below_ipp").rupees, 200000);
-close(by(g2, "other").rupees, 0);
-close(total(g2), 100000);
+close(total(g), 180000); // = (A − S) × 1000 exactly
+// staffed above the plan: the 60 head-days beyond it are output per head
+const ga = manpowerGap({ ...input, actualHeadDays: 560 });
+close(by(ga, "volume").rupees, 150000); close(by(ga, "plan_peak").rupees, 50000); close(by(ga, "below_ipp").rupees, 50000); close(total(ga), 260000);
+// staffed below the need (beat the norm): no idle, a minus on output per head
+const gb = manpowerGap({ ...input, actualHeadDays: 280, heldUpHeadDays: null });
+close(by(gb, "volume").rupees, 0); close(by(gb, "plan_peak").rupees, 0); close(by(gb, "below_ipp").rupees, -20000); close(total(gb), -20000);
+assert.equal(by(gb, "held_up").rupees, null);
+// volume above the projection: nothing idle on the plan
+const gc = manpowerGap({ ...input, idealHeadDays: 520, actualHeadDays: 560 });
+close(by(gc, "volume").rupees, 0); close(by(gc, "plan_peak").rupees, 0); close(by(gc, "below_ipp").rupees, 30000); close(total(gc), 40000);
+// idle is only counted up to the heads present: staffed between the need and the plan
+const gd = manpowerGap({ ...input, actualHeadDays: 380 });
+close(by(gd, "volume").rupees, 70000); close(by(gd, "plan_peak").rupees, 0); close(total(gd), 80000);
 
-// ad-hoc work: 30 head-days come out of output per head; the causes still add up to A − I
+// ad-hoc work: 30 head-days come out before idle; the causes still add up to A − S
 const g3 = manpowerGap({ ...input, adhocHeadDays: 30 });
 close(by(g3, "adhoc").rupees, 30000);
-close(by(g3, "below_ipp").rupees, 160000);
-close(total(g3), 100000);
+close(by(g3, "volume").rupees, 140000);
+close(by(g3, "plan_peak").rupees, 0);
+close(total(g3), 180000);
 assert.equal(by(g, "adhoc").rupees, null);
 assert.equal(perUnit(100000, 15, 18000), null);
 assert.equal(perUnit(100000, 20000, 18000), 5);
@@ -78,21 +86,31 @@ assert.equal(workbookActual("inwards", "2026-11", "South"), null);
 }
 const [mp] = toMonthPoints([day("2026-11-01", 100, 200, 2), day("2026-11-02", 300, 200, 2)], { "2026-11": 100 }, 23000);
 assert.equal(mp.projected, 400);
-// month view: planned day = avg 200 + 0.5 × (peak 300 − 200) = 250; on roll with weekly-off cover ⌈250 ÷ 100 × 30 ÷ 23 × 1.1⌉ = 4
-assert.equal(mp.idealHeads, 4);
+// month view plan: planned day = avg 200 + 0.5 × (peak 300 − 200) = 250; on roll with weekly-off cover ⌈250 ÷ 100 × 30 ÷ 23 × 1.1⌉ = 4;
+// ₹ = ⌈250 ÷ 100⌉ = 3 heads on the floor × 2 days × ₹1,000 = 6,000, ₹15 per projected unit (400)
+assert.equal(mp.planHeads, 4);
+assert.equal(mp.planCost, 6000);
+assert.equal(mp.planCostPerUnit, 15);
+// ideal: the 400 units processed ÷ 100 = 4 head-days × ₹1,000 = ₹4,000, ₹10 a unit — the projection does not move it;
+// on roll ⌈200 a day ÷ 100 × 30 ÷ 23 × 1.1⌉ = 3
+assert.equal(mp.idealCost, 4000);
+assert.equal(mp.idealCostPerUnit, 10);
+assert.equal(mp.idealHeads, 3);
 assert.equal(onRoll(300, 100, 30), 5);
 assert.equal(onRoll(null, 100, 30), null);
 assert.equal(mp.actualCost, 4000);
 assert.equal(mp.costPerUnit, 10);
-// no projection for the month → projected and ideal are missing, never 0
+// no projection for the month → projected and plan are missing, never 0; the ideal still stands on what was processed
 const [np] = toMonthPoints([day("2026-11-01", null, 200, 2)], { "2026-11": 100 }, 23000);
 assert.equal(np.projected, null);
-assert.equal(np.idealHeads, null);
-assert.equal(np.idealCost, null);
+assert.equal(np.planHeads, null);
+assert.equal(np.planCost, null);
+assert.equal(np.idealCost, 2000);
 // day mode: each day carries its month's planned day (avg 200 + 0.5 × (300 − 200) = 250 → 3 heads), Both = sum of the sites
 const dp = toDayPoints([day("2026-11-01", 100, 200, 2), day("2026-11-02", 300, 200, 2), day("2026-11-01", 50, 100, 1, "North")], { "South|2026-11": 100, "North|2026-11": 50 }, 23000, "2026-11-01", "2026-11-01");
 assert.equal(dp.length, 1);
-assert.equal(dp[0].idealHeads, 4);
+assert.equal(dp[0].idealHeads, 4); // South 200 ÷ 100 + North 100 ÷ 50
+assert.equal(dp[0].planHeads, 4);  // South ⌈250 ÷ 100⌉ + North ⌈50 ÷ 50⌉
 assert.equal(dp[0].actualHeads, 3);
 // Processing's month actuals replace the attendance figure (ties to AOP › Processing)
 const [op] = toMonthPoints([day("2026-11-01", 100, 200, 2), day("2026-11-02", 300, 200, 2)], { "2026-11": 100 }, 23000, undefined, undefined, { "South|2026-11": { heads: 7, cost: 9000 } });
@@ -158,7 +176,14 @@ const pairedGap = gpts.filter((p) => p.actualCost != null && p.idealCost != null
 const wg = windowGap("day", gr, { "2026-11": 100 }, 23000, ["South"], "2026-11-01", "2026-11-03");
 close(wg.gap.reduce((a, p) => a + (p.rupees ?? 0), 0), pairedGap);
 assert.deepEqual(wg.dropped, ["2026-11-02"]);
-close(wg.gap.find((p) => p.cause === "other").rupees, 0);
+// month view on Processing's volume: Σ causes = the chart's actual − ideal on the same units
+{
+  const mr = [day("2026-11-01", 400, 200, 3), day("2026-11-02", 400, 200, 3)], vol = { "South|2026-11": 300 };
+  const [pt] = toMonthPoints(mr, { "2026-11": 100 }, 23000, undefined, undefined, undefined, undefined, vol);
+  const mg = windowGap("month", mr, { "2026-11": 100 }, 23000, ["South"], "2026-11-01", "2026-11-02", { volume: vol });
+  close(mg.gap.reduce((a, p) => a + (p.rupees ?? 0), 0), pt.actualCost - pt.idealCost); // 6 − 3 head-days = ₹3,000
+  close(mg.gap.find((p) => p.cause === "volume").rupees, 3000); // projected 400 a day for 150 processed: all of it idle on the projection
+}
 console.log("functions gap pairing OK");
 // month ₹/unit divides by Processing's units (sheet final output, else S&OP actual), never scanned output; none → null
 const mrows = [day("2026-11-01", 100, 200, 2), day("2026-11-02", 300, 200, 2)];
@@ -209,18 +234,21 @@ assert.equal(stageTotal(mpSla, "South", "2026-11-22", "dispatched", FN.b2c_shopi
 console.log("functions B2B MP UC-only OK");
 
 // Task 4 (backfill): month ₹/unit = Σ₹ ÷ Σunits over the same days — Processing's cost at its share of the month over volume × that share;
-// with no Processing actuals, the attendance days' cost over volume × attendance days ÷ the month's days in the window. Ideal stays over the whole volume.
+// with no Processing actuals, the attendance days' cost over volume × attendance days ÷ the month's days in the window. Ideal takes the same units: ₹ per
+// head-day ÷ units per head (₹1,000 ÷ 100 = ₹10), whatever share of the month the ₹ covers.
 const oct = Array.from({ length: 31 }, (_, i) => day(`2026-10-${String(i + 1).padStart(2, "0")}`, 100, 200, i >= 28 ? 30 : null, "North"));
 const octVol = { "North|2026-10": 235504 };
 const [s3] = toMonthPoints(oct, { "2026-10": 100 }, 23000, undefined, undefined, { "North|2026-10": { heads: 40, cost: 132000, share: 3 / 31 } }, undefined, octVol);
 close(s3.costPerUnit, 5.79, 0.01); // not 132000 ÷ 235504 = 0.56
 close(s3.actualUnits, 235504 * 3 / 31);
-close(s3.idealCostPerUnit, s3.idealCost / 235504);
+close(s3.idealCostPerUnit, 10);
 const [s1] = toMonthPoints(oct, { "2026-10": 100 }, 23000, undefined, undefined, { "North|2026-10": { heads: 40, cost: 132000, share: 1 } }, undefined, octVol);
 close(s1.costPerUnit, 132000 / 235504, 1e-9);
 const [fb] = toMonthPoints(oct, { "2026-10": 100 }, 23000, undefined, undefined, undefined, undefined, octVol); // attendance 29–31 only
 assert.equal(fb.actualCost, 3 * 30 * 1000);
 close(fb.costPerUnit, 90000 / (235504 * 3 / 31), 1e-9);
+close(fb.idealCostPerUnit, 10);
+close(s1.idealCostPerUnit, 10);
 console.log("functions same-days per-unit OK");
 
 // Task 6 (backfill): the rulebook scenario moves only late orders (EARLY_CREATION / BREACHED); WITHIN_SLA and no-rule (null) orders keep their day
@@ -293,13 +321,14 @@ console.log("functions rulebook scenario OK");
   const { manpowerGap: mg } = await import("../src/server/functions/math.ts");
   const { crewOf } = await import("../src/server/functions/teams.ts");
   const { toMonthPoints: tmp } = await import("../src/server/functions/aggregate.ts");
-  const base = { salary: 23000, uph: 500, projAvg: 9000, days: 23, processed: 200000, heldUpUnits: null, actualHeadDays: 600 };
-  const g0 = mg({ ...base, idealHeadDays: 500 }), g1 = mg({ ...base, idealHeadDays: 520, crewHeadDays: 20 }); // ideal = workload 500 + crew 20
+  // the crew sits in ideal, plan and the plan's average day alike: it moves no cause, only the total by what the actual carries
+  const base = { salary: 23000, idealHeadDays: 300, planAvgHeadDays: 450, planHeadDays: 500, actualHeadDays: 600, heldUpHeadDays: null };
+  const g0 = mg(base), g1 = mg({ ...base, idealHeadDays: 320, planAvgHeadDays: 470, planHeadDays: 520 }); // + 20 crew head-days
   const tot = (g) => g.reduce((a, p) => a + (p.rupees ?? 0), 0), by1 = (g, c) => g.find((p) => p.cause === c).rupees;
-  close(tot(g1), 80000);                                       // (600 − 520) head-days × ₹1,000
-  close(by1(g1, "plan_peak"), by1(g0, "plan_peak"));           // workload vs workload: unchanged by the crew
-  close(by1(g1, "below_ipp"), by1(g0, "below_ipp") - 20000);   // 20 crew head-days out of output per head
-  close(by1(g1, "other"), 0);
+  close(tot(g1), 280000);                                      // (600 − 320) head-days × ₹1,000
+  close(by1(g1, "volume"), by1(g0, "volume"));                 // projected average vs processed: unchanged by the crew
+  close(by1(g1, "plan_peak"), by1(g0, "plan_peak"));
+  close(by1(g1, "below_ipp"), by1(g0, "below_ipp") - 20000);   // 20 crew head-days the actual carries come out of output per head
   close(crewOf("b2b_retail", "North") + crewOf("b2b_marketplace", "North"), 7); // B2B Forward's crew of 7, split and added back
   assert.equal(crewOf("inwards", "North"), 6);
   assert.equal(crewOf("inwards", "South"), null);              // South not validated: no crew assumed
