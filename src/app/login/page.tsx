@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { ArrowRight, Bell, CalendarCheck2, Lock, Mail, Target } from "lucide-react";
 import { getUser } from "@/server/auth";
 import { safeNext } from "@/lib/session";
+import { googleConfigured } from "@/server/integrations/google";
 import { LogoGlyph, LogoMark } from "@/components/shell/Logo";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,10 @@ const ERRORS: Record<string, string> = {
   session_invalid: "Signed in, but the server couldn’t read the session (NEXTAUTH_SECRET may have changed between restarts). Restart the app in Coolify and sign in again.",
   config_db: "Server setting missing: DATABASE_URL isn’t available while the app runs. Paste the Postgres internal URL in Coolify → Environment Variables, then Restart.",
   db: "Can’t reach the database right now. Try again in a minute; if it keeps failing, tell the admin.",
+  google: "Google sign-in didn’t complete. Try again, or use your email and password.",
+  google_cancelled: "Google sign-in was cancelled.",
+  google_domain: "Use your verified @snitch.com Google account.",
+  google_off: "Google sign-in isn’t set up on this server yet. Use your email and password.",
   server: "Something went wrong signing you in. Try again; if it keeps failing, tell the admin.",
 };
 const left = (n: number) => `${n} attempt${n === 1 ? "" : "s"} left.`;
@@ -70,7 +75,16 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
           {err && <div role="alert" className="mt-5 rounded-lg border border-bad/20 bg-bad-soft px-3.5 py-2.5 text-[12.5px] font-medium text-bad">{err}</div>}
           {sp.signedout && !err && <div className="mt-5 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-[12.5px] text-ink-3">You’ve been signed out.</div>}
 
-          <form action="/api/auth/login" method="post" className="mt-6 space-y-4">
+          {googleConfigured() && (
+            <>
+              <a href={`/api/auth/google?next=${encodeURIComponent(next)}`} className="mt-6 flex h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-line bg-white text-[13.5px] font-medium text-ink transition-colors hover:bg-surface">
+                <svg aria-hidden width="16" height="16" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 2.9-2.2 5.4-4.7 7.1l7.6 5.9c4.4-4.1 6.9-10.1 6.9-17.5z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
+                Sign in with Google
+              </a>
+              <div className="my-5 flex items-center gap-3 text-[11.5px] text-ink-4"><span className="h-px flex-1 bg-line" />or with email and password<span className="h-px flex-1 bg-line" /></div>
+            </>
+          )}
+          <form action="/api/auth/login" method="post" className={googleConfigured() ? "space-y-4" : "mt-6 space-y-4"}>
             <input type="hidden" name="next" value={next} />
             <label className="block">
               <span className="label">Email</span>
@@ -90,7 +104,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
               Sign in <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" />
             </button>
           </form>
-          <p className="mt-6 text-[12px] text-ink-4">Accounts are created by an admin. Forgot your password? Ask an admin to reset it.</p>
+          <p className="mt-6 text-[12px] text-ink-4">Anyone with a Snitch Google account can sign in to view; S&amp;OP stream owners can also enter their projections. Password accounts are created by an admin.</p>
         </div>
       </section>
     </div>

@@ -2,24 +2,28 @@ import "server-only";
 import { one, q } from "../db";
 
 /**
- * Google OAuth for the optional Calendar integration only (sign-in is email + password). Tokens are stored per user in `integrations`
- * (provider 'google_calendar'). Calendar sync itself lives in server/meetings/calendarSync.ts.
+ * Google OAuth: the optional Calendar integration, and "Sign in with Google" (identity only — openid email profile, no tokens kept;
+ * see server/auth/google.ts). Both come back through the one registered redirect URI below. Calendar tokens are stored per user
+ * in `integrations` (provider 'google_calendar'); calendar sync lives in server/meetings/calendarSync.ts.
  */
 export const GOOGLE_SCOPES = ["openid", "email", "profile", "https://www.googleapis.com/auth/calendar.readonly"];
 export const googleConfigured = () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 export const googleRedirectUri = () => `${(process.env.NEXTAUTH_URL ?? "http://localhost:3100").replace(/\/$/, "")}/api/integrations/google/callback`;
 
-export function googleAuthUrl(state: string, loginHint?: string) {
-  const p = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID!,
-    redirect_uri: googleRedirectUri(),
-    response_type: "code",
-    scope: GOOGLE_SCOPES.join(" "),
-    access_type: "offline",
-    include_granted_scopes: "true",
-    prompt: "consent",
-    state,
-  });
+export function googleAuthUrl(state: string, loginHint?: string, signIn = false) {
+  const p = new URLSearchParams(signIn
+    // sign-in: identity only, Snitch Workspace accounts offered first (hd is advisory — the callback enforces the domain)
+    ? { client_id: process.env.GOOGLE_CLIENT_ID!, redirect_uri: googleRedirectUri(), response_type: "code", scope: "openid email profile", hd: "snitch.com", prompt: "select_account", state }
+    : {
+      client_id: process.env.GOOGLE_CLIENT_ID!,
+      redirect_uri: googleRedirectUri(),
+      response_type: "code",
+      scope: GOOGLE_SCOPES.join(" "),
+      access_type: "offline",
+      include_granted_scopes: "true",
+      prompt: "consent",
+      state,
+    });
   if (loginHint) p.set("login_hint", loginHint);
   return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
 }
