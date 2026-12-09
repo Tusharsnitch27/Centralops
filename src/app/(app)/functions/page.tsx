@@ -44,7 +44,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to };
   const dod = parseDod(sp.dod), dq = { ...q, dod: sp.dod };
   const win = fnWindow(mode, range);
-  const [view, daily, levers] = await Promise.all([functionsOverview(site, mode, range), dayOnDay(site, win.from, win.to), mode === "day" ? savingsLevers(site) : null]);
+  const [view, daily, levers] = await Promise.all([functionsOverview(site, mode, range), dayOnDay(site, win.from, win.to), savingsLevers(site)]); // Where to save: last full month, in either view
   const dodData = range ? daily : null;
   const simple = (Object.keys(OVERVIEW_FN) as FnKey[]).map((fn) => ({ fn, ...simpleRow(daily.days.map((x) => daily.rows[x]![fn])) }));
   const plan = dodData ? planLine(dodData) : null;
@@ -53,6 +53,8 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   const trend: TrendPoint[] = view.periods.map((p) => ({ label: label(p.key) + (mode === "month" && p.key === view.mtd ? " MTD" : ""), txn: p.cells.total.txn, heads: p.cells.total.heads,
     partial: partial(p.cells.total) || (mode === "month" && p.key === view.mtd), perTxn: p.cells.total.perTxn }));
   const w = view.window, span = mode === "day" ? `${fmtDate(view.from)} – ${fmtDate(view.to)}` : "financial year to date";
+  const sumF = (f: (r: Simple) => number | null) => (simple.some((r) => f(r) != null) ? simple.reduce((a, r) => a + (f(r) ?? 0), 0) : null);
+  const heads3 = { plan: sumF((r) => r.planHeads), needed: sumF((r) => r.neededHeads), actual: sumF((r) => r.actualHeads), excess: sumF((r) => r.excessHeads), idle: sumF((r) => r.idleCost) };
   const basisFoot = (b: Basis | null) => (b === "booked" ? "booked payroll" : b === "calculated" ? "salary calculation*" : b === "mixed" ? "booked + salary calculation*" : "no cost");
 
   return (
@@ -60,38 +62,25 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
       <FunctionsHeader active="overview" q={dq} title="Cost Control"
         subtitle={mode === "day" ? `${fmtDate(view.from)} to ${fmtDate(view.to)}` : `Financial year to ${fmtDate(view.to)}`} />
 
-      <div className="mb-3"><SimpleTable rows={simple} q={q} /></div>
-
-      <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Tile label="Heads worked" value={hc(w.total.heads)} foot={`a day on average · ${n0(w.total.headDays)} head-days`}
-          hint="People present per day, averaged over days with attendance." />
-        <Tile label="Items handled" value={n0(w.total.txn)} foot={partial(w.total) ? `${w.total.days} of ${w.total.of} days covered` : "put away, dispatched and moved"}
-          tone={partial(w.total) ? "warn" : undefined} hint="Pieces put away, items dispatched and pieces moved in audits. Counted at every activity." />
-        <Tile label="Payroll per head" value={w.total.salary == null ? "—" : inr(w.total.salary)} foot={`a month · ${basisFoot(w.total.basis)}`}
-          hint="Manpower cost ÷ heads on roll (head-days ÷ 23)." />
-        <Tile label="Cost per item handled" value={rs(w.total.perTxn)} foot={`${span} · ${basisFoot(w.total.basis)}`}
-          hint="Manpower cost ÷ items handled, same covered days." />
-        <Tile label="Manpower cost" value={inr(w.total.cost)} foot={`${w.total.days} covered days · ${basisFoot(w.total.basis)}`}
-          hint="WH payroll sheet where booked, else salary calculation. Covered days only." />
+      {/* 1 · headline figures, each on the same basis as the table it names in "Reconciles to" */}
+      <div className="mb-1.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Tile label="Manpower cost" value={inr(w.total.cost)} foot={`${w.total.days} of ${w.total.of} days covered · ${basisFoot(w.total.basis)}`} tone={partial(w.total) ? "warn" : undefined}
+          hint="WH payroll sheet where booked, else salary calculation. Covered days only (attendance and the items feed both in)." />
+        <Tile label="Cost per item handled" value={rs(w.total.perTxn)} foot={`${span} · ${n0(w.total.txn)} items`}
+          hint="Manpower cost ÷ items handled (put away, dispatched, moved in audits), same covered days." />
+        <Tile label="Plan / needed / actual heads" value={`${hc(heads3.plan)} / ${hc(heads3.needed)} / ${hc(heads3.actual)}`}
+          foot={`a day · ${hc(heads3.excess)} excess heads · ${inr(heads3.idle)} idle cost`}
+          hint="Plan heads: from the projection. Needed heads: from actual volume. Actual: present. The seven functions, support not included." />
       </div>
+      <p className="mb-3 text-[11.5px] text-ink-4">
+        Reconciles to: cost and cost per item → the Warehouse total row in <a href="#by-function" className="underline hover:text-ink-2">By function · detail</a>;
+        heads, excess and idle cost → the Functions total row in <a href="#plan-needed" className="underline hover:text-ink-2">Plan vs needed vs actual</a> (days with every column known).
+      </p>
 
-      {dodData && (
+      {/* 2 · exceptions and actions */}
+      {levers.length > 0 && (
         <div className="mb-3">
-          <Section open title="Day on day" sub="Amber: up to 15 % over needed heads (actual volume at the norm). Red: more.">
-            <DayOnDay d={dodData} q={dq} mode={dod} plan={plan} />
-          </Section>
-        </div>
-      )}
-
-      <div className="mb-3"><FunctionTable d={view} q={q} /></div>
-
-      <div className="card mb-3 px-4 py-3">
-        <OverviewTrend data={trend} />
-      </div>
-
-      {levers && (
-        <div className="mb-3">
-          <Section open title="Where to save" sub="Last full month">
+          <Section open title="Where to save" sub="Last full month · idle cost uses the same pooled excess heads as the tables">
             <table className="w-full text-[12.5px]">
               <thead><tr className="border-b border-line text-left text-ink-3"><th className="px-4 py-2 font-medium">Lever</th><th className="px-4 py-2 text-right font-medium">₹ a month</th><th className="px-4 py-2 font-medium">Source</th></tr></thead>
               <tbody>{levers.map((l) => (
@@ -105,8 +94,22 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
         </div>
       )}
 
+      {/* 3 · the period table */}
+      <div className="mb-3">
+        {dodData ? (
+          <Section open title="Day on day" sub="Amber: up to 15 % over needed heads (actual volume at the norm). Red: more.">
+            <DayOnDay d={dodData} q={dq} mode={dod} plan={plan} />
+          </Section>
+        ) : <MonthTable d={view} />}
+      </div>
+
+      {/* 4 · detail, collapsed but findable */}
       <div className="space-y-3">
-        {mode === "month" && <MonthTable d={view} />}
+        <div id="plan-needed"><SimpleTable rows={simple} q={q} /></div>
+        <div id="by-function"><FunctionTable d={view} q={q} /></div>
+        <Section title="Trend" sub="Items handled, heads and ₹ per item">
+          <div className="px-4 py-3"><OverviewTrend data={trend} /></div>
+        </Section>
         <Section title="How these are counted">
           <Definitions />
         </Section>
@@ -133,7 +136,7 @@ function SimpleTable({ rows, q }: { rows: Simple[]; q: Parameters<typeof fnHref>
   const t = rows.reduce((a, r) => ({ idle: a.idle + (r.idleCost ?? 0), cost: a.cost + (r.cost ?? 0), vol: a.vol + (r.actual ?? 0) }), { idle: 0, cost: 0, vol: 0 });
   const tot = (f: (r: Simple) => number | null) => rows.reduce((a, r) => a + (f(r) ?? 0), 0);
   return (
-    <Section open title="Plan vs needed vs actual" sub="Per function, same days for every column">
+    <Section title="Plan vs needed vs actual · detail" sub="Per function, same days for every column">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[960px]">
           <thead><tr><th>Function</th><th className="text-right">Projected volume</th><th className="text-right">Actual volume</th>
@@ -212,6 +215,7 @@ function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>
         {d.pools.map((p) => (
           <p key={p.dept}><span className="font-medium text-ink-2">{p.dept}</span> {hc(p.heads)} heads a day, shared: {p.parts.map((x) => `${FN_LABEL(x.fn)} ${hc(x.heads)}`).join(" + ")}, split by monthly volume.</p>
         ))}
+        <p>Payroll per head: {d.window.total.salary == null ? "—" : inr(d.window.total.salary)} a month (manpower cost excl. OT ÷ heads on roll, head-days ÷ 23).</p>
         <p><span className="text-warn">*</span> salary calculation, payroll not booked</p>
       </div>
     </Section>
