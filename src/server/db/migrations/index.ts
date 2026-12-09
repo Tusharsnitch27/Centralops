@@ -61,6 +61,7 @@ import { sql as fnSlaAges } from "./098_fn_sla_ages";
 import { sql as mpDeployDaily } from "./099_mp_deploy_daily";
 import { sql as ippSheet } from "./101_ipp_sheet";
 import { sql as costControlAccess } from "./102_cost_control_access";
+import { sql as packagingStockAccess } from "./103_packaging_stock_access";
 import { sql as fnOrderType } from "./100_fn_order_type";
 import { sql as ippUnits } from "./081_ipp_units";
 import { sql as logistics } from "./082_logistics";
@@ -133,4 +134,5 @@ export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   { version: 100, name: "fn_order_type", sql: fnOrderType },
   { version: 101, name: "ipp_sheet", sql: ippSheet },
   { version: 102, name: "cost_control_access", sql: costControlAccess },
+  { version: 103, name: "packaging_stock_access", sql: packagingStockAccess },
 ];
