@@ -6,7 +6,7 @@ import { Button } from "@/components/ui";
 import { useToast } from "@/components/ui/client";
 import { saveObCapacity } from "@/server/sop/capacityActions";
 import type { ObDay } from "@/server/sop/capacityTools";
-import { addDays } from "@/lib/dates";
+import { addDays, today } from "@/lib/dates";
 import { cn } from "@/lib/cn";
 
 const fmt = (v: number) => new Intl.NumberFormat("en-IN").format(Math.round(v));
@@ -16,7 +16,7 @@ const dow = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleString("en-IN", { 
 /** Day-level outbound plan: what MP and Retail need vs the capacity planned, per warehouse. Red = short. */
 export function OutboundCapacity({ rows, canEdit }: { rows: ObDay[]; canEdit: boolean }) {
   const months = useMemo(() => [...new Set(rows.map((r) => r.day.slice(0, 7)))].sort(), [rows]);
-  const [month, setMonth] = useState(months.at(-1) ?? new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(months.at(-1) ?? today().slice(0, 7));
   const [edits, setEdits] = useState<Record<string, ObDay>>({});
   const [extra, setExtra] = useState<ObDay[]>([]);
   const [pending, start] = useTransition();

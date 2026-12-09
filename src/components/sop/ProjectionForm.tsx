@@ -1,4 +1,5 @@
 "use client";
+import { today as istToday } from "@/lib/dates";
 import { Fragment, useMemo, useRef, useState } from "react";
 import { Download, Lock, Upload } from "lucide-react";
 import { Button } from "@/components/ui";
@@ -232,7 +233,7 @@ function DailyGrid({ lines, labels, cols, vals, initial, disabled, periodLabel, 
   info?: TemplateInfo; prev?: Record<string, number | null>;
   onChange: (k: string, v: string) => void; onBulk: (m: Record<string, string>) => void;
 }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istToday();
   const colTotal = (lineId: string, d: string) => labels.reduce((a, lb) => a + (parse(vals[key(lineId, lb, d)] ?? "") || 0), 0);
   return (
     <div>

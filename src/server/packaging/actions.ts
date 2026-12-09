@@ -1,4 +1,5 @@
 "use server";
+import { today } from "@/lib/dates";
 import { revalidatePath } from "next/cache";
 import { canManage, requireUser } from "../auth";
 import { one, q } from "../db";
@@ -43,7 +44,7 @@ export async function closePackagingMonth(period: string): Promise<ActionResult>
   try {
     const u = await requireUser();
     if (u.role !== "admin") throw new Error("Admins only");
-    if (period >= `${new Date().toISOString().slice(0, 7)}-01`) throw new Error("Only finished months can be closed");
+    if (period >= `${today().slice(0, 7)}-01`) throw new Error("Only finished months can be closed");
     await closeMonth(period, u.id);
     refresh(); revalidatePath("/aop", "layout");
     return ok(undefined, `${period.slice(0, 7)} closed and written to the AOP`);

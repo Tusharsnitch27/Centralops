@@ -1,3 +1,4 @@
+import { today } from "@/lib/dates";
 import Link from "next/link";
 import { ButtonLink, EmptyState } from "@/components/ui";
 import { AopHeader } from "@/components/aop/AopNav";
@@ -120,7 +121,7 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
                 </tr>)); })()}</tbody>
             </table>
           </div>
-          {canManage(u) && d.status === "open" && <PkgMonthActions period={d.period} canClose={u.role === "admin" && d.period < `${new Date().toISOString().slice(0, 7)}-01`} />}
+          {canManage(u) && d.status === "open" && <PkgMonthActions period={d.period} canClose={u.role === "admin" && d.period < `${today().slice(0, 7)}-01`} />}
         </div>
       ))}
 

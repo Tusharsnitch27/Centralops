@@ -1,3 +1,4 @@
+import { today } from "@/lib/dates";
 import "server-only";
 import { q } from "../db";
 import { currentSnapshot } from "./queries";
@@ -131,7 +132,7 @@ export async function monthHistory() {
        from sop_actuals_daily where feed in ('b2c', 'b2b_mp', 'retail') group by 1`),
   ]);
   // months up to the running one that hold any booked amount or a logistics file (plan-only future months are not history)
-  const cur = new Date().toISOString().slice(0, 7) + "-01";
+  const cur = today().slice(0, 7) + "-01";
   const months = [...new Set([...booked.filter((r) => r.amount).map((r) => r.period), ...b2c.map((r) => r.month), ...b2b.map((r) => r.month)])].filter((m) => m <= cur).sort();
   return months.map((m) => {
     const fam = (f: string) => booked.find((r) => r.period === m && r.family === f);

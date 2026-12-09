@@ -7,3 +7,7 @@ tsconfig.tsbuildinfo
 next-env.d.ts
 .claude/
 *.log
+
+# local cost workbooks and employee exports (never commit)
+/*.xlsx
+/*.csv

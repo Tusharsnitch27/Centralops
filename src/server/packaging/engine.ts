@@ -44,9 +44,10 @@ export async function pullPackaging(): Promise<{ read: number; written: number; 
   for (const p of [...new Set(ok.map((r) => monthOf(r.day!)))])
     await q(`insert into pkg_months (period, status, source) values ($1,'open','snowflake') on conflict (period) do nothing`, [p]);
   const closedNow = await closePastMonths();
+  const held = (await q<{ p: string }>(`select period::text as p from pkg_months where status = 'open' and period < $1 order by period`, [monthOf(today())])).map((r) => r.p.slice(0, 7));
   const rates = await loadRates();
   const unpriced = [...new Set(ok.map((r) => normType(r.package_type)).filter((t) => rateOn(rates, t, r0(ok, t)) == null))];
-  return { read: rows.length, written: ok.length, note: [`from ${from}`, closedNow.length ? `closed ${closedNow.join(", ")}` : "", unpriced.length ? `no rate yet: ${unpriced.join(", ")}` : ""].filter(Boolean).join(" · ") };
+  return { read: rows.length, written: ok.length, note: [`from ${from}`, closedNow.length ? `closed ${closedNow.join(", ")}` : "", held.length ? `held open (unpriced): ${held.join(", ")}` : "", unpriced.length ? `no rate yet: ${unpriced.join(", ")}` : ""].filter(Boolean).join(" · ") };
 }
 const r0 = (rows: { day: string | null; package_type: string }[], t: string) => rows.find((r) => normType(r.package_type) === t)?.day ?? today();
 
@@ -60,16 +61,28 @@ async function liveMonth(period: string) {
   return rows.map((r) => { const rate = rateOn(rates, r.package_type, r.day); return { ...r, line: aopLineOf(r.marketplace), rate, amount: rate == null ? 0 : r.packages * rate }; });
 }
 
-/** Freeze every open month that has ended. */
+/** Freeze every open month that has ended. A month with unpriced package types stays open (closing would freeze it at ₹0). */
 export async function closePastMonths(actorId: string | null = null) {
   const cur = monthOf(today());
   const open = (await q<{ p: string }>(`select period::text as p from pkg_months where status = 'open' and period < $1 order by period`, [cur])).map((r) => r.p);
-  for (const p of open) await closeMonth(p, actorId);
-  return open.map((p) => p.slice(0, 7));
+  const closed: string[] = [];
+  for (const p of open) {
+    if ((await unpricedTypes(p)).length) continue;
+    await closeMonth(p, actorId);
+    closed.push(p.slice(0, 7));
+  }
+  return closed;
+}
+
+/** Package types dispatched in the month with no rate in force on some day. */
+export async function unpricedTypes(period: string) {
+  return [...new Set((await liveMonth(period)).filter((r) => r.rate == null).map((r) => r.package_type))].sort();
 }
 
 export async function closeMonth(period: string, actorId: string | null = null) {
   const live = await liveMonth(period);
+  const unpriced = [...new Set(live.filter((r) => r.rate == null).map((r) => r.package_type))].sort();
+  if (unpriced.length) throw new Error(`${period.slice(0, 7)} can't be closed yet: no rate for ${unpriced.join(", ")}. Add the rates, then close.`);
   const agg = new Map<string, { marketplace: string; package_type: string; line: AopLine; qty: number; amount: number }>();
   for (const r of live) {
     const k = `${r.marketplace}|${r.package_type}`;

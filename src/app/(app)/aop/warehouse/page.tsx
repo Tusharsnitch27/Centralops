@@ -1,3 +1,4 @@
+import { today } from "@/lib/dates";
 import Link from "next/link";
 import { EmptyState } from "@/components/ui";
 import { AopHeader } from "@/components/aop/AopNav";
@@ -37,7 +38,7 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
   if (!snap) return <div className="animate-fade-in">{header}<div className="card"><EmptyState title="No Cost Master loaded" /></div></div>;
 
   const months = await wcmMonths(snap.id);
-  const month = sp.month && months.includes(sp.month) ? sp.month : months.filter((m) => m < new Date().toISOString().slice(0, 7) + "-01").at(-1) ?? months.at(-1)!;
+  const month = sp.month && months.includes(sp.month) ? sp.month : months.filter((m) => m < today().slice(0, 7) + "-01").at(-1) ?? months.at(-1)!;
   const site: Site = (SITES as readonly string[]).includes(sp.site ?? "") ? (sp.site as Site) : "Both";
   const href = (o: Partial<SP>) => `/aop/warehouse?${new URLSearchParams(Object.entries({ cycle: cycles.length > 1 ? cycle?.id : undefined, month, site, ...o }).filter(([, v]) => v) as [string, string][])}`;
   const [act, bud, stor] = await Promise.all([wcmMonth(snap.id, month, site, "actual"), wcmMonth(snap.id, month, site, "budget"), storageView([month])]);

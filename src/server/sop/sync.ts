@@ -1,3 +1,4 @@
+import { today } from "@/lib/dates";
 import "server-only";
 import { one, q } from "../db";
 import { sfConfigured, sfQuery } from "../snowflake";
@@ -29,7 +30,7 @@ export async function refreshFrom() {
 }
 /** Freeze every month that has ended (only after a refresh where every feed succeeded). */
 async function closeFinishedMonths() {
-  const cur = `${new Date().toISOString().slice(0, 7)}-01`;
+  const cur = `${today().slice(0, 7)}-01`;
   const months = (await q<{ p: string }>(`select distinct date_trunc('month', day)::date::text as p from sop_actuals_daily where day >= $1 and day < $2 order by 1`, [FROM(), cur])).map((r) => r.p);
   for (const p of months)
     await q(`insert into sop_month_status (period, status, source, closed_at) values ($1,'closed','snowflake',now()) on conflict (period) do update set status = 'closed', closed_at = now()`, [p]);
@@ -414,7 +415,7 @@ export async function rebuild(from = FROM()) {
   // --- months covered + MTD
   const lastDay = new Map<string, string>();
   for (const d of daily) { const p = month(d.day); if (!lastDay.get(p) || d.day > lastDay.get(p)!) lastDay.set(p, d.day); }
-  const todayMonth = `${new Date().toISOString().slice(0, 7)}-01`;
+  const todayMonth = `${today().slice(0, 7)}-01`;
   for (const [p, last] of lastDay)
     await q(`insert into sop_review_periods (period, through_day, label) values ($1,$2,'') on conflict (period) do update set through_day = excluded.through_day`,
       [p, p === todayMonth ? Number(last.slice(8, 10)) : monthEnd(p)]);
