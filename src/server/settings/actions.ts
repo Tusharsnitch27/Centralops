@@ -143,7 +143,7 @@ export async function resetUserPassword(id: string, password: string): Promise<A
 }
 
 /* ---------------- permissions ---------------- */
-const ENTITY_TYPES = ["aop_section", "sop_stream"]; // enforced in AOP inputs and S&OP projections (server/auth/grants)
+const ENTITY_TYPES = ["aop_section", "sop_stream"]; // enforced in AOP inputs and S&OP projections (server/auth/grants). Entitlements: cost_control via setCostControl; packaging_stock by migration only
 export async function addPermission(input: { subject: "user" | "team"; subjectId: string; entityType: string; entityId: string | null; level: string }): Promise<ActionResult> {
   try {
     const me = await requireManager();
@@ -166,10 +166,27 @@ export async function addPermission(input: { subject: "user" | "team"; subjectId
 export async function removePermission(id: string): Promise<ActionResult> {
   try {
     const me = await requireManager();
-    const r = await one<{ user_id: string | null; team_id: string | null }>(`delete from permissions where id = $1 returning user_id, team_id`, [id]);
+    const r = await one<{ user_id: string | null; team_id: string | null }>(`delete from permissions where id = $1 and entity_type = any($2::text[]) returning user_id, team_id`, [id, ENTITY_TYPES]);
     if (r) await logActivity({ actorId: me.id, entityType: r.user_id ? "user" : "team", entityId: r.user_id ?? r.team_id, action: "permission_revoked" });
     revalidatePath("/settings");
     return ok(undefined, "Access removed");
+  } catch (e) { return fail(e); }
+}
+
+/** Cost Control entitlement (auth/grants): a person-level permissions row, on or off. Admins only; logged. packaging_stock is not grantable here. */
+export async function setCostControl(userId: string, on: boolean): Promise<ActionResult> {
+  try {
+    const me = await requireManager();
+    if (!UUID.test(userId)) throw new Error("Unknown user");
+    const cur = await one<{ name: string }>(`select name from users where id = $1`, [userId]);
+    if (!cur) throw new Error("Unknown user");
+    await tx(async (x) => {
+      await x.q(`delete from permissions where user_id = $1 and entity_type = 'cost_control'`, [userId]);
+      if (on) await x.q(`insert into permissions (user_id, entity_type, entity_id, level) values ($1, 'cost_control', null, 'view')`, [userId]);
+      await logActivity({ actorId: me.id, entityType: "user", entityId: userId, action: on ? "permission_granted" : "permission_revoked", summary: `Cost Control ${on ? "on" : "off"} for ${cur.name}`, to: { entityType: "cost_control" } }, x);
+    });
+    refresh();
+    return ok(undefined, `Cost Control ${on ? "on" : "off"} for ${cur.name}`);
   } catch (e) { return fail(e); }
 }
 
