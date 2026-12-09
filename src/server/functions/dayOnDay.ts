@@ -7,7 +7,7 @@ import { norms } from "./view";
 import { crewOf } from "./teams";
 import { daysIn } from "./aggregate";
 import { OVERVIEW_FN, perTxn, sumAll, type Site } from "./overviewMath";
-import { idealDayHeads, shiftSplit, sumSites } from "./planMath";
+import { idealDayHeads, idleHeads, shiftSplit, sumSites } from "./planMath";
 import type { FnKey, FnSite } from "./types";
 
 const SITES: Site[] = ["South", "North"];
@@ -17,7 +17,8 @@ const mk = (d: string) => d.slice(0, 7);
 
 /** ideal = the heads that day's items handled needed at the norm (items ÷ units per head + the crew's daily presence); plan = the same for the
  *  day's projection — what the attendance app staffs to. Both cost the site-month rate, as actual. */
-export type DodCell = { heads: number | null; idealHeads: number | null; cost: number | null; idealCost: number | null; txn: number | null; perTxn: number | null; projected: number | null; planHeads: number | null };
+export type DodCell = { heads: number | null; idealHeads: number | null; cost: number | null; idealCost: number | null; txn: number | null; perTxn: number | null; projected: number | null; planHeads: number | null;
+  idleHeads: number | null; idleCost: number | null }; // idle = max(0, heads − idealHeads) per site-day (planMath.idleHeads), × that site-month's rate
 export type Deploy = { day: string; site: Site; fromDept: string; toDept: string; heads: number };
 export type DodData = { days: string[]; rows: Record<string, Record<Key, DodCell>>; deploys: Deploy[] };
 
@@ -53,13 +54,15 @@ export async function dayOnDay(site: FnSite, from: string, to: string): Promise<
         const c = cb.at(s, d)[k], rate = cb.monthCost.get(`${s}|${cb.mOf(d)}`)?.rate ?? null, h = cb.costedHeads(k, s, d); // h: covered-day rule, for ₹ per item only
         const fnRow = k !== "support" && k !== "total", nm = fnRow ? ideal.norm.get(`${k}|${s}|${d}`) : undefined;
         const ih = c.txn == null || !nm?.uph ? null : c.txn / nm.uph + nm.crew; // the items handled that day at the norm (none handled → the crew)
-        const ph = fnRow ? ideal.get(`${k}|${s}|${d}`) ?? null : null;
+        const ph = fnRow ? ideal.get(`${k}|${s}|${d}`) ?? null : null, idle = idleHeads(c.heads, ih);
         return { heads: c.heads, txn: c.txn, cost: c.heads == null || rate == null ? null : c.heads * rate, covered: h == null || rate == null ? null : h * rate, idealHeads: ih, idealCost: ih == null || rate == null ? null : ih * rate, planHeads: ph,
+          idleHeads: idle, idleCost: idle == null || rate == null ? null : idle * rate,
           projected: k === "support" || k === "total" ? null : proj.get(`${k}|${s}|${d}`) ?? null };
       });
       const sum = (f: (p: (typeof per)[number]) => number | null) => sumSites(per.map(f));
       const cost = sum((p) => p.cost), txn = sum((p) => p.txn);
-      cells[k] = { heads: sum((p) => p.heads), idealHeads: sum((p) => p.idealHeads), cost, idealCost: sum((p) => p.idealCost), txn, perTxn: perTxn(sum((p) => p.covered), txn), projected: sum((p) => p.projected), planHeads: sum((p) => p.planHeads) };
+      cells[k] = { heads: sum((p) => p.heads), idealHeads: sum((p) => p.idealHeads), cost, idealCost: sum((p) => p.idealCost), txn, perTxn: perTxn(sum((p) => p.covered), txn), projected: sum((p) => p.projected), planHeads: sum((p) => p.planHeads),
+        idleHeads: sum((p) => p.idleHeads), idleCost: sum((p) => p.idleCost) };
     }
     // total ideal = the 7 functions' ideals + support as it was, only when every function's ideal is known
     const t = cells.total, sup = cells.support;

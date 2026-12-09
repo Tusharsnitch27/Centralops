@@ -477,6 +477,21 @@ console.log("functions rulebook scenario OK");
   console.log("day on day maths OK");
 }
 
+// Simple view: idle = actual − required (actual volume at the norm), never below 0; idle ₹ = idle × ₹ per head-day; same days for every column
+{
+  const { idleHeads, simpleRow } = await import("../src/server/functions/planMath.ts");
+  assert.equal(idleHeads(12, 9), 3);
+  assert.equal(idleHeads(8, 9), 0);                                    // short-staffed: no idle, never a minus
+  assert.equal(idleHeads(null, 9), null);
+  // day 1: projected 1,200, handled 900 at 100/head → ideal 12, required 9, present 12 → 3 idle × ₹1,000; day 2: on plan, 1 idle; day 3: no projection, left out
+  const d = (projected, txn, heads, rate = 1000) => ({ projected, txn, heads, planHeads: projected == null ? null : projected / 100, idealHeads: txn / 100,
+    cost: heads * rate, idleHeads: idleHeads(heads, txn / 100), idleCost: idleHeads(heads, txn / 100) * rate });
+  const r = simpleRow([d(1200, 900, 12), d(1000, 1000, 11), d(null, 500, 9)]);
+  assert.deepEqual(r, { days: 2, projected: 2200, actual: 1900, idealHeads: 11, requiredHeads: 9.5, actualHeads: 11.5, idleHeads: 2, idleCost: 4000, cost: 23000, perUnit: 23000 / 1900 });
+  assert.equal(simpleRow([]).perUnit, null);
+  console.log("simple ideal vs actual OK");
+}
+
 // Plan endpoint auth (Task 4)
 {
   const { planAuth } = await import("../src/server/functions/planMath.ts");
