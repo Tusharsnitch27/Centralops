@@ -3,7 +3,8 @@ import { ChevronRight } from "lucide-react";
 import { FunctionsHeader } from "@/components/functions/FunctionsHeader";
 import { OverviewTrend, type TrendPoint } from "@/components/functions/OverviewTrend";
 import { n0, n1, Section } from "@/components/aop/processing/bits";
-import { requireUser } from "@/server/auth";
+import { entitledUser } from "@/server/auth/grants";
+import { NoAccess } from "@/components/ui";
 import { FN_LABEL, functionsOverview, ROWS, type Agg, type Basis, type Key, type OverviewData } from "@/server/functions/overview";
 import { OVERVIEW_FN, SUPPORT_TXN, sumAll } from "@/server/functions/overviewMath";
 import { savingsLevers } from "@/server/functions/levers";
@@ -37,7 +38,7 @@ const Mark = ({ b }: { b: Basis | null }) => (b === "calculated" || b === "mixed
 
 /** Functions › Overview: heads present, items handled and manpower cost — per function, with drill-downs. */
 export default async function FunctionsOverviewPage({ searchParams }: { searchParams: Promise<SP> }) {
-  await requireUser();
+  if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
   const sp = await searchParams;
   const site = parseSite(sp.site), mode = parseMode(sp.mode), range = mode === "day" ? dayRange(sp.from, sp.to) : undefined;
   const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to };

@@ -3,7 +3,7 @@ import { Command } from "cmdk";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import * as Icons from "lucide-react";
-import { NAV } from "@/lib/nav";
+import { navFor } from "@/lib/nav";
 
 export const openPalette = () => window.dispatchEvent(new Event("co:palette"));
 
@@ -20,7 +20,7 @@ const CREATE: { href: string; label: string; icon: keyof typeof Icons }[] = [
   { href: "/tasks?create=project#capture", label: "Add project", icon: "FolderKanban" },
 ];
 
-export function CommandPalette() {
+export function CommandPalette({ hide }: { hide?: string[] }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
@@ -88,7 +88,7 @@ export function CommandPalette() {
             ))}
           </Command.Group>
           <Command.Group heading="Go to">
-            {NAV.flatMap((g) => g.items).map((it) => (
+            {navFor(hide).flatMap((g) => g.items).map((it) => (
               <Item key={it.href} value={`open ${it.label}`} onSelect={() => go(it.href)} icon={Ico(it.icon as keyof typeof Icons)}>Open {it.label}</Item>
             ))}
           </Command.Group>

@@ -25,6 +25,9 @@ export const NAV: NavGroup[] = [
   ] },
 ];
 
+/** NAV without the items the person isn't entitled to (Cost Control needs its grant — the app layout passes the hrefs to hide). */
+export const navFor = (hide: string[] = []): NavGroup[] => NAV.map((g) => ({ ...g, items: g.items.filter((i) => !hide.includes(i.href)) })).filter((g) => g.items.length);
+
 /** Sub-sections rendered as tabs at the top of a work area. */
 export const SECTION_TABS: Record<string, { href: string; label: string }[]> = {
   others: [{ href: "/meetings", label: "Meetings & MoM" }, { href: "/library", label: "Ops Handbook" }],

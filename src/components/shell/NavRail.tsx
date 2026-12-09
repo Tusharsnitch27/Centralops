@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
 import * as Icons from "lucide-react";
-import { NAV, NAV_COOKIE } from "@/lib/nav";
+import { NAV_COOKIE, navFor } from "@/lib/nav";
 import { cn } from "@/lib/cn";
 import { LogoMark } from "./Logo";
 
@@ -13,7 +13,7 @@ export const isNavActive = (path: string, href: string, match: string[] = []) =>
 
 /** Desktop sidebar: quiet, flat, monochrome icons; the active item gets a white chip and the accent. Collapses to an icon rail (64 px),
  *  width animated, labels fading; the choice is kept in a cookie. */
-export function NavRail({ counts, user, collapsed: initial = false }: { counts: Record<string, number>; user: { name: string; title: string | null }; collapsed?: boolean }) {
+export function NavRail({ counts, user, collapsed: initial = false, hide }: { counts: Record<string, number>; user: { name: string; title: string | null }; collapsed?: boolean; hide?: string[] }) {
   const path = usePathname();
   const [c, setC] = useState(initial);
   const toggle = () => { const n = !c; setC(n); document.cookie = `${NAV_COOKIE}=${n ? 1 : 0}; path=/; max-age=31536000; samesite=lax`; };
@@ -47,7 +47,7 @@ export function NavRail({ counts, user, collapsed: initial = false }: { counts: 
         </Link>
       </div>
       <nav className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
-        {NAV.map((g) => (
+        {navFor(hide).map((g) => (
           <div key={g.label}>
             <div className={cn("mb-1 h-4 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-4", fade)}>{g.label}</div>
             <div className="space-y-0.5">
@@ -77,9 +77,9 @@ export function NavRail({ counts, user, collapsed: initial = false }: { counts: 
 }
 
 /** Phone / tablet: fixed bottom tab bar with the primary sections. */
-export function BottomNav({ counts }: { counts: Record<string, number> }) {
+export function BottomNav({ counts, hide }: { counts: Record<string, number>; hide?: string[] }) {
   const path = usePathname();
-  const items = NAV.flatMap((g) => g.items);
+  const items = navFor(hide).flatMap((g) => g.items);
   return (
     <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 print:hidden border-t border-line bg-surface/95 backdrop-blur-md lg:hidden">
       <div className="mx-auto grid max-w-[560px]" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>

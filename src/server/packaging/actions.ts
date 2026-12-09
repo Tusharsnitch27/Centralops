@@ -1,14 +1,16 @@
 "use server";
 import { today } from "@/lib/dates";
 import { revalidatePath } from "next/cache";
-import { canManage, requireUser } from "../auth";
+import { canManage } from "../auth";
+import { requireCostControl } from "../auth/grants";
 import { one, q } from "../db";
 import { fail, ok, type ActionResult } from "../core/result";
 import { normType } from "./model";
 import { closeMonth } from "./engine";
 
 const refresh = () => revalidatePath("/aop/packaging", "layout");
-async function pm() { const u = await requireUser(); if (!canManage(u)) throw new Error("Only program managers can change packaging"); return u; }
+// Packaging shows packaging cost: Cost Control entitlement first, then the role.
+async function pm() { const u = await requireCostControl(); if (!canManage(u)) throw new Error("Only program managers can change packaging"); return u; }
 
 /** New rate for a package type from a date onwards; days before keep the earlier rate. Closed months stay as frozen. */
 export async function setPackageRate(i: { packageType: string; rate: number; effectiveFrom: string; note?: string }): Promise<ActionResult> {
@@ -42,7 +44,7 @@ export async function deletePackageRate(packageType: string, effectiveFrom: stri
 /** Admin: freeze a finished month now (normally automatic on the first refresh of the next month). */
 export async function closePackagingMonth(period: string): Promise<ActionResult> {
   try {
-    const u = await requireUser();
+    const u = await requireCostControl();
     if (u.role !== "admin") throw new Error("Admins only");
     if (period >= `${today().slice(0, 7)}-01`) throw new Error("Only finished months can be closed");
     await closeMonth(period, u.id);

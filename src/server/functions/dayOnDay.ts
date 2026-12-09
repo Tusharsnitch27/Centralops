@@ -1,4 +1,5 @@
 import "server-only";
+import { requireCostControl } from "../auth/grants";
 import { q } from "../db";
 import { addDays, addMonths, monthStart } from "@/lib/dates";
 import { costBase, WD, type Key } from "./costBase";
@@ -42,6 +43,7 @@ async function planHeadsBy(sites: Site[], from: string, to: string, months: stri
 
 /** Actual vs ideal heads and ₹ per function per day. ₹ = heads × the site-month rate (costBase), ₹ per item only over covered days (the Overview's rule). */
 export async function dayOnDay(site: FnSite, from: string, to: string): Promise<DodData> {
+  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
   const sites = site === "Both" ? SITES : [site], months = monthsOf(from, to);
   const proj = new Map<string, number | null>();
   const [cb, ideal, deploys] = await Promise.all([costBase(sites, from, to, months), planHeadsBy(sites, from, to, months, proj), deploymentsFor(sites, from, to)]);

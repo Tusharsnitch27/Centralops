@@ -1,4 +1,5 @@
 import "server-only";
+import { requireCostControl } from "../auth/grants";
 import { q } from "../db";
 import { addDays, addMonths, fmtDate, monthStart, today } from "@/lib/dates";
 import { inr } from "@/lib/format";
@@ -109,6 +110,7 @@ export function fnWindow(mode: FnMode, r?: FnRange) {
 }
 
 export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: FnRange): Promise<FunctionView> {
+  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
   const f = FN[fn], sites: Wh[] = site === "Both" ? SITES : [site];
   const { from, to, months } = fnWindow(mode, r);
   const rowsTo = addDays(addMonths(monthStart(to), 1), -1); // whole months: the peak is the month's

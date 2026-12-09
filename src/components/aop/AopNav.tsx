@@ -3,6 +3,8 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui";
 import type { CycleLite } from "@/server/aop/model";
 import { CycleSwitcher } from "./CycleSwitcher";
+import { getUser } from "@/server/auth";
+import { canCostControl } from "@/server/auth/grants";
 
 export type AopTab = "overview" | "plan" | "inputs" | "review" | "packaging" | "processing" | "warehouse" | "logistics" | "cost" | "analysis" | "data" | "import" | "setup";
 // Leadership tabs only; entry, uploads, controls and setup live under Data.
@@ -25,12 +27,13 @@ const UTIL: { key: AopTab; label: string; path: string }[] = [
   { key: "data", label: "Data", path: "/aop/data" },
 ];
 
-/** Shared AOP page header: title, cycle switcher, sub-nav. */
-export function AopHeader({ active, cycleId, cycles, title, subtitle, eyebrow, actions, counts }: {
+/** Shared AOP page header: title, cycle switcher, sub-nav. Packaging (₹ cost) only for people with Cost Control. */
+export async function AopHeader({ active, cycleId, cycles, title, subtitle, eyebrow, actions, counts }: {
   active: AopTab; cycleId: string | null; cycles: CycleLite[]; title: ReactNode; subtitle?: ReactNode; eyebrow?: ReactNode; actions?: ReactNode;
   counts?: Partial<Record<AopTab, number>>;
 }) {
   const qs = cycleId && cycles.length > 1 ? `?cycle=${cycleId}` : "";
+  const u = await getUser(), pkg = !!u && (await canCostControl(u));
   return (
     <>
       <PageHeader
@@ -45,7 +48,7 @@ export function AopHeader({ active, cycleId, cycles, title, subtitle, eyebrow, a
           {GROUPS.map((g) => (
             <div key={g.label} className="seg">
               <span className="seg-label">{g.label}</span>
-              {g.tabs.map((t) => (
+              {g.tabs.filter((t) => pkg || t.key !== "packaging").map((t) => (
                 <Link key={t.key} href={`${t.path}${qs}`} scroll={false} data-on={t.key === active} aria-current={t.key === active ? "page" : undefined} className="seg-item gap-1.5">
                   {t.label}
                   {!!counts?.[t.key] && <span className="rounded-md bg-accent-soft px-1.5 text-[11px] font-semibold tabular text-accent-ink">{counts[t.key]}</span>}

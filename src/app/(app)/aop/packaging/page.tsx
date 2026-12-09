@@ -1,9 +1,10 @@
 import { today } from "@/lib/dates";
 import Link from "next/link";
-import { ButtonLink, EmptyState } from "@/components/ui";
+import { ButtonLink, EmptyState, NoAccess } from "@/components/ui";
+import { entitledUser } from "@/server/auth/grants";
 import { AopHeader } from "@/components/aop/AopNav";
 import { PackagingRates, PkgMonthActions } from "@/components/aop/PackagingRates";
-import { canManage, requireUser } from "@/server/auth";
+import { canManage } from "@/server/auth";
 import { listCycles, resolveCycle } from "@/server/aop/model";
 import { loadRates, packagingHistory, packagingMonth, packagingMonths } from "@/server/packaging/engine";
 import { AOP_LINES } from "@/server/packaging/model";
@@ -20,7 +21,8 @@ const tone = (a: number, b: number | null) => (!b ? "text-ink-3" : a / b > 1.05 
 /** AOP · Packaging: packaging cost per AOP line — live month vs plan (day by day), month on month with year, and the rate card. */
 export default async function PackagingPage({ searchParams }: { searchParams: Promise<{ cycle?: string; m?: string; v?: string }> }) {
   const sp = await searchParams;
-  const u = await requireUser();
+  const u = await entitledUser("cost_control");
+  if (!u) return <NoAccess what="AOP Packaging (it shows packaging cost)" />;
   const [cycles, cycle, months] = await Promise.all([listCycles(), resolveCycle(sp.cycle), packagingMonths()]);
   const view = sp.v === "history" || sp.v === "rates" ? sp.v : "month";
   const period = sp.m && months.some((m) => m.period === sp.m) ? sp.m : (months.find((m) => m.status === "open") ?? months[0])?.period;

@@ -1,4 +1,5 @@
 import "server-only";
+import { requireCostControl } from "../auth/grants";
 import { q } from "../db";
 import { addDays, monthStart, today } from "@/lib/dates";
 import { dayOnDay } from "./dayOnDay";
@@ -18,6 +19,7 @@ const FNS = Object.keys(OVERVIEW_FN) as FnKey[];
 
 /** Levers for the last full month, ₹ a month, biggest first; needs-input rows last. A source with no number drops its row. */
 export async function savingsLevers(site: FnSite): Promise<Lever[]> {
+  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
   try { return await cached(site, monthStart(today())); } catch (e) { console.error("[levers]", e instanceof Error ? e.message : e); return []; }
 }
 

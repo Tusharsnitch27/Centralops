@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { FunctionsHeader } from "@/components/functions/FunctionsHeader";
 import { FunctionPanel, type FnChartPoint } from "@/components/aop/functions/FunctionChart";
 import { n0, Section } from "@/components/aop/processing/bits";
-import { requireUser } from "@/server/auth";
+import { entitledUser } from "@/server/auth/grants";
+import { NoAccess } from "@/components/ui";
 import { FN } from "@/server/functions/sources";
 import { fnWindow, functionView } from "@/server/functions/view";
 import { splitByShare } from "@/server/functions/math";
@@ -28,7 +29,7 @@ const CAUSE: Record<Cause, string> = { plan_peak: "Idle: plan's cover for the bu
 /** Functions › one function: volume against ideal and actual manpower cost (chart first), the cost gap by cause on demand, what explains it,
  *  and the category split. Filters (site, view, cycle, Rulebook scenario) live in the query string. */
 export default async function FunctionPage({ params, searchParams }: { params: Promise<{ fn: string }>; searchParams: Promise<SP> }) {
-  await requireUser();
+  if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
   const [{ fn: slug }, sp] = await Promise.all([params, searchParams]);
   const fn = fnOfSlug(slug);
   if (!fn) notFound();

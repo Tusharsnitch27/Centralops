@@ -1,4 +1,5 @@
 import "server-only";
+import { requireCostControl } from "../auth/grants";
 import { q } from "../db";
 import { FN } from "./sources";
 import { longTailPremium } from "./math";
@@ -29,6 +30,7 @@ export interface CategoryView {
 
 /** B2B Retail items by order-type group per month (metric 'order_type'), in ORDER_TYPES order; null where the feed hasn't loaded them. */
 export async function orderTypeView(fn: FnKey, site: FnSite, months: string[]): Promise<Record<string, Record<string, number>> | null> {
+  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
   if (fn !== "b2b_retail") return null;
   const rows = await q<{ month: string; category: string; value: number }>(
     `select month::text as month, category, sum(value)::float8 as value from fn_category_month
@@ -41,6 +43,7 @@ export async function orderTypeView(fn: FnKey, site: FnSite, months: string[]): 
 }
 
 export async function categoryView(fn: FnKey, site: FnSite, months: string[]): Promise<CategoryView | null> {
+  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
   const streams = FN[fn].processed.streams, sites = site === "Both" ? ["South", "North"] : [site];
   const rows = await q<{ month: string; site: string; category: string; metric: string; value: number }>(
     `select month::text as month, site, category, metric, sum(value)::float8 as value from fn_category_month

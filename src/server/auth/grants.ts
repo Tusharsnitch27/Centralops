@@ -1,5 +1,7 @@
 import "server-only";
-import { q } from "../db";
+import { cache } from "react";
+import { one, q } from "../db";
+import { getUser, type User } from "./index";
 
 /**
  * Object-level access from Settings › Permissions, for AOP functions (sections) and S&OP streams.
@@ -19,4 +21,27 @@ const RANK: Record<GrantLevel, number> = { view: 1, edit: 2, manage: 3 };
 /** Does any grant reach this object (or one of its ancestors) at the given level or above? */
 export function granted(grants: Grant[], ids: (string | null)[], min: GrantLevel = "edit") {
   return grants.some((g) => RANK[g.level] >= RANK[min] && (g.entity_id == null || ids.includes(g.entity_id)));
+}
+
+/**
+ * Entitlements: a `permissions` row on the person (entity_type = the entitlement, entity_id null). No role bypass — admins need the row too.
+ *  cost_control    — Cost Control (/functions), AOP › Packaging and the payroll / packaging tables in the admin export. Toggled in Settings › Users.
+ *  packaging_stock — the packaging stock module (not built yet). Seeded by migration only; not grantable from the UI.
+ */
+export type Entitlement = "cost_control" | "packaging_stock";
+const has = cache(async (userId: string, e: Entitlement) =>
+  !!(await one(`select 1 from permissions where user_id = $1 and entity_type = $2 limit 1`, [userId, e])));
+export const canCostControl = (u: Pick<User, "id">) => has(u.id, "cost_control");
+export const canPackagingStock = (u: Pick<User, "id">) => has(u.id, "packaging_stock");
+
+/** The signed-in user when they hold the entitlement, else null (signed out → null too; pages show NoAccess, actions throw). */
+export async function entitledUser(e: Entitlement): Promise<User | null> {
+  const u = await getUser();
+  return u && (await has(u.id, e)) ? u : null;
+}
+/** For server actions and data loaders: throws unless the signed-in user holds Cost Control. */
+export async function requireCostControl(): Promise<User> {
+  const u = await entitledUser("cost_control");
+  if (!u) throw new Error("You don't have access to Cost Control — ask an admin");
+  return u;
 }

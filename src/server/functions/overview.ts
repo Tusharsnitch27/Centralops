@@ -1,4 +1,5 @@
 import "server-only";
+import { requireCostControl } from "../auth/grants";
 import { addDays, addMonths, monthStart } from "@/lib/dates";
 import { FN, slaDaily } from "./sources";
 import { costBase, WD, type Key } from "./costBase";
@@ -44,6 +45,7 @@ export interface OverviewData {
 }
 
 export async function functionsOverview(site: FnSite, mode: FnMode, r?: FnRange): Promise<OverviewData> {
+  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
   const { from, to, months } = fnWindow(mode, r), sites = site === "Both" ? SITES : [site as Site];
   const days: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
