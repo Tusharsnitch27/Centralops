@@ -26,7 +26,7 @@ const OVERLAY: Partial<Record<FnKey, string>> = { b2c_shopify: "Within SLA", b2c
 const CAUSE: Record<Cause, string> = { plan_peak: "Idle: plan's cover for the busiest days", volume: "Idle: projected volume that did not come", held_up: "Work held up by issues", adhoc: "Ad-hoc work (outside BAU)", below_ipp: "Output per head below the norm",
   absenteeism: "Absenteeism", cross_zone: "Cross-zone freight (North / South stores)", dearer_wh: "East / West shipped from the dearer warehouse", courier_rate: "Courier rates", other: "Other" };
 
-/** Functions › one function: volume against ideal and actual manpower cost (chart first), the cost gap by cause on demand, what explains it,
+/** Functions › one function: volume against needed and actual manpower cost (chart first), the cost gap by cause on demand, what explains it,
  *  and the category split. Filters (site, view, cycle, Rulebook scenario) live in the query string. */
 export default async function FunctionPage({ params, searchParams }: { params: Promise<{ fn: string }>; searchParams: Promise<SP> }) {
   if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
@@ -134,12 +134,12 @@ function Explain({ e }: { e: Awaited<ReturnType<typeof functionView>>["explain"]
   );
 }
 
-/** The manpower gap's net (actual − ideal), shown on the collapsed section bar. */
+/** The manpower gap's net (actual − needed), shown on the collapsed section bar. */
 function GapNet({ parts }: { parts: GapPart[] }) {
   const known = parts.filter((p) => p.rupees != null);
   if (!known.length) return null;
   const net = Math.round(known.reduce((a, p) => a + p.rupees!, 0));
-  return <span className="tabular text-white/85">Manpower {net >= 0 ? "over" : "under"} ideal by {inr(Math.abs(net))}</span>;
+  return <span className="tabular text-white/85">Manpower {net >= 0 ? "over" : "under"} needed by {inr(Math.abs(net))}</span>;
 }
 
 function GapTable({ title, parts }: { title: string; parts: GapPart[] }) {
@@ -304,7 +304,7 @@ function CostPointers({ fn, p, prepack }: { fn: FnKey; p: Pointers; prepack: str
 function Definitions() {
   return (
     <ul className="list-disc space-y-1 py-3 pl-9 pr-4 text-[12.5px] text-ink-2">
-      <li>Extra cost: actual cost minus cost at ideal heads, by cause. A minus is a saving.</li>
+      <li>Extra cost: actual cost minus cost at needed heads, by cause. A minus is a saving.</li>
       <li>Ad-hoc ₹ is taken out of "Output per head against the norm".</li>
       <li>Heads to hold an SLA: the smallest steady team that clears the oldest work first and gets 95 % of units within the SLA. A longer SLA spreads the peaks, so fewer heads.</li>
       <li>By category: share of units put away (inwards, returns) or dispatched. Long tail is non-apparel.</li>

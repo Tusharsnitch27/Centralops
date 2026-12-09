@@ -7,13 +7,13 @@ import { heads as hc, inr, num } from "@/lib/format";
 export interface FnChartPoint { label: string; projected: number | null; received: number | null; processed: number | null; issues: number | null;
   idealHeads: number | null; actualHeads: number | null; costPerUnit: number | null; idealCostPerUnit: number | null; overlay: number | null;
   /** rulebook scenario only: heads the store orders need, as placed and on rulebook days */
-  /** ideal = what the processed units needed at the norm; plan = what the projection asked for (month view adds its average day) */
+  /** idealHeads = needed heads (what the processed units needed at the norm); plan = plan heads, what the projection asked for (month view adds its average day) */
   planHeads?: number | null; planCostPerUnit?: number | null;
   avgHeads?: number | null; avgCost?: number | null;
   neededAsIs?: number | null; neededRulebook?: number | null; asPlaced?: number | null }
 
 // one hue per meaning, shape inside it (charts.md › Color): volume = blue (bars received, line processed), plan = grey dashed,
-// cost = violet (solid actual, dashed ideal), overlay % = green, issues = red, rulebook heads = amber. Axis ticks carry their series' hue.
+// cost = violet (solid actual, dashed needed), overlay % = green, issues = red, rulebook heads = amber. Axis ticks carry their series' hue.
 const VOL = "var(--color-info)", REC = "rgb(29 78 216 / 0.16)", PROJ = "var(--color-ink-4)", PROC = VOL, ISS = "var(--color-bad)";
 const CPU = "var(--color-violet)", OVL = "var(--color-ok)", NEED = "var(--color-warn)";
 const r2 = (v: number | null) => (v == null || !Number.isFinite(v) ? "—" : `₹${v.toFixed(2)}`);
@@ -30,7 +30,7 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
   const groups: { title: string; items: K[] }[] = [
     { title: "Volume", items: [{ label: "Projected", line: PROJ, dash: true }, { label: received, box: REC, edge: VOL }, { label: "Processed", line: PROC },
       ...(hasIssues ? [{ label: "Issues", box: ISS }] : [])] },
-    { title: "Cost", items: [{ label: "₹ / unit", line: CPU }, { label: "Ideal ₹ / unit", line: CPU, dash: true }] },
+    { title: "Cost", items: [{ label: "₹ / unit", line: CPU }, { label: "Needed ₹ / unit", line: CPU, dash: true }] },
     ...(hasOverlay ? [{ title: "Other", items: [{ label: overlay!, line: OVL }] }] : []),
   ];
   return (
@@ -70,12 +70,12 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
                 <Row k="Processed" v={num(p.processed)} />
                 {hasIssues && <Row k="Issues" v={num(p.issues)} />}
                 <Row k={`${heads}, actual`} v={hc(p.actualHeads)} />
-                <Row k={`${heads}, ideal for processed`} v={hc(p.idealHeads)} />
-                {p.planHeads !== undefined && <Row k={`${heads}, plan for projected`} v={hc(p.planHeads)} />}
+                <Row k={`${heads}, needed (actual volume)`} v={hc(p.idealHeads)} />
+                {p.planHeads !== undefined && <Row k={`${heads}, plan (projection)`} v={hc(p.planHeads)} />}
                 {p.avgHeads !== undefined && <Row k="Plan on roll, average day" v={hc(p.avgHeads)} />}
                 {p.avgCost !== undefined && <Row k="Plan ₹ for the month, average day" v={inr(p.avgCost)} />}
                 <Row k="₹ / unit" v={r2(p.costPerUnit)} />
-                <Row k="Ideal ₹ / unit (processed at the norm)" v={r2(p.idealCostPerUnit)} />
+                <Row k="Needed ₹ / unit (actual volume at the norm)" v={r2(p.idealCostPerUnit)} />
                 {p.planCostPerUnit !== undefined && <Row k="Plan ₹ / projected unit" v={r2(p.planCostPerUnit)} />}
                 {hasOverlay && <Row k={overlay!} v={p.overlay == null ? "—" : `${p.overlay.toFixed(0)}%`} />}
               </div>
@@ -166,10 +166,10 @@ function FunctionTable({ data, heads, received, overlay, periodLabel }: ChartPro
     ? ([{ k: "Store orders on rulebook days", f: (d) => d.received, total: true }, { k: "Store orders as placed", f: (d) => d.asPlaced, total: true },
       { k: "Heads needed, on rulebook days", f: (d) => d.neededRulebook, fmt: hc }, { k: "Heads needed, as placed", f: (d) => d.neededAsIs, fmt: hc }] as R[])
     : [{ k: "Projected", f: (d) => d.projected, total: true }, { k: received, f: (d) => d.received, total: true }, { k: "Processed", f: (d) => d.processed, total: true },
-      { k: "Issues", f: (d) => d.issues, total: true }, { k: `${heads}, actual`, f: (d) => d.actualHeads, fmt: hc }, { k: `${heads}, ideal for processed`, f: (d) => d.idealHeads, fmt: hc },
-      { k: `${heads}, plan for projected`, f: (d) => d.planHeads, fmt: hc },
+      { k: "Issues", f: (d) => d.issues, total: true }, { k: `${heads}, actual`, f: (d) => d.actualHeads, fmt: hc }, { k: `${heads}, needed (actual volume)`, f: (d) => d.idealHeads, fmt: hc },
+      { k: `${heads}, plan (projection)`, f: (d) => d.planHeads, fmt: hc },
       { k: "Plan on roll, average day", f: (d) => d.avgHeads, fmt: hc }, { k: "Plan ₹ for the month, average day", f: (d) => d.avgCost, fmt: inr },
-      { k: "₹ / unit", f: (d) => d.costPerUnit, fmt: r2 }, { k: "Ideal ₹ / unit (processed at the norm)", f: (d) => d.idealCostPerUnit, fmt: r2 },
+      { k: "₹ / unit", f: (d) => d.costPerUnit, fmt: r2 }, { k: "Needed ₹ / unit (actual volume at the norm)", f: (d) => d.idealCostPerUnit, fmt: r2 },
       { k: "Plan ₹ / projected unit", f: (d) => d.planCostPerUnit, fmt: r2 },
       ...(overlay ? [{ k: overlay, f: (d: FnChartPoint) => d.overlay, fmt: pct }] : [])] as R[]).filter((r) => has(r.f));
   const sum = (r: R) => { const xs = data.map(r.f).filter((v): v is number => v != null); return xs.length ? xs.reduce((a, x) => a + x, 0) : null; };

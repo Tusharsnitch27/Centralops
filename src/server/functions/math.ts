@@ -102,12 +102,5 @@ export function splitByShare(items: Record<string, number>, heads: number | null
   });
 }
 
-/** A function's excess over a month: Σ (actual − ideal) ₹ and heads a day, over days where both are known. Null when no day has both. */
-export function excessOver(days: { heads: number | null; idealHeads: number | null; cost: number | null; idealCost: number | null }[]) {
-  const ok = days.filter((d) => d.heads != null && d.idealHeads != null && d.cost != null && d.idealCost != null);
-  if (!ok.length) return null;
-  return { rupees: ok.reduce((a, d) => a + d.cost! - d.idealCost!, 0), heads: ok.reduce((a, d) => a + d.heads! - d.idealHeads!, 0) / ok.length };
-}
-
 /** B2C order splitting: shipments beyond one per order × the month's ₹ per shipment. */
 export const splitSavings = (orders: number, packages: number, cps: number) => ({ extra: Math.max(0, packages - orders), rupees: Math.max(0, packages - orders) * cps });

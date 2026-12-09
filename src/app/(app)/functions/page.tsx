@@ -15,20 +15,20 @@ import { DayOnDay, parseDod } from "@/components/functions/DayOnDay";
 import type { FnKey } from "@/server/functions/types";
 import { fmtDate, fmtMonth } from "@/lib/dates";
 import { dayRange, fnHref, parseMode, parseSite } from "@/lib/functions";
-import { heads as hc, inr } from "@/lib/format";
+import { heads1 as hc, inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 export const metadata = { title: "Cost Control · Overview" };
 type SP = { site?: string; mode?: string; cycle?: string; dod?: string; from?: string; to?: string };
 
-/** Needed vs present per department for the latest day with attendance (today has none yet in the morning), from the day-on-day cells:
+/** Plan heads vs present per department for the latest day with attendance (today has none yet in the morning), from the day-on-day cells:
  *  functions sharing a department sum (as planFor), Both = both sites (dayOnDay's). */
 function planLine(d: DodData) {
   const day = [...d.days].reverse().find((x) => d.rows[x]!.total.heads != null);
   if (!day) return null;
   const fns = Object.keys(OVERVIEW_FN) as FnKey[], depts = [...new Set(fns.map((f) => OVERVIEW_FN[f].dept))];
   const sum = (dept: string, k: "heads" | "planHeads") => sumAll(fns.filter((f) => OVERVIEW_FN[f].dept === dept).map((f) => d.rows[day]![f][k]));
-  return { day, depts: depts.map((dept) => ({ dept, present: sum(dept, "heads"), needed: sum(dept, "planHeads") })) };
+  return { day, depts: depts.map((dept) => ({ dept, present: sum(dept, "heads"), plan: sum(dept, "planHeads") })) };
 }
 
 
@@ -77,7 +77,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
 
       {dodData && (
         <div className="mb-3">
-          <Section open title="Day on day" sub="Amber: up to 15 % over required heads (actual volume at the norm). Red: more.">
+          <Section open title="Day on day" sub="Amber: up to 15 % over needed heads (actual volume at the norm). Red: more.">
             <DayOnDay d={dodData} q={dq} mode={dod} plan={plan} />
           </Section>
         </div>
@@ -128,17 +128,17 @@ function Tile({ label, value, foot, hint, tone }: { label: string; value: string
 const Cov = ({ a }: { a: Agg }) => <span className={cn("tabular", a.days < a.of ? "text-warn" : "text-ink-3")}>{a.days < a.of ? `${a.days} / ${a.of} days` : "full"}</span>;
 
 type Simple = ReturnType<typeof simpleRow> & { fn: FnKey };
-/** The simple view: one row per function — projected vs actual volume, ideal / required / actual heads, idle heads and their cost, ₹ per unit. */
+/** The simple view: one row per function — projected vs actual volume, plan / needed / actual heads, excess heads and their idle cost, ₹ per unit. */
 function SimpleTable({ rows, q }: { rows: Simple[]; q: Parameters<typeof fnHref>[1] }) {
   const t = rows.reduce((a, r) => ({ idle: a.idle + (r.idleCost ?? 0), cost: a.cost + (r.cost ?? 0), vol: a.vol + (r.actual ?? 0) }), { idle: 0, cost: 0, vol: 0 });
   const tot = (f: (r: Simple) => number | null) => rows.reduce((a, r) => a + (f(r) ?? 0), 0);
   return (
-    <Section open title="Ideal vs actual" sub="Per function, same days for every column">
+    <Section open title="Plan vs needed vs actual" sub="Per function, same days for every column">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[960px]">
           <thead><tr><th>Function</th><th className="text-right">Projected volume</th><th className="text-right">Actual volume</th>
-            <th className="text-right" title="Projected volume ÷ norm + crew">Ideal heads</th><th className="text-right" title="Actual volume ÷ norm + crew">Required heads</th>
-            <th className="text-right">Actual heads</th><th className="text-right" title="Actual − required, per day, never below 0">Idle heads</th><th className="text-right">Idle cost</th>
+            <th className="text-right" title="Heads from the projection: projected volume ÷ units per head + minimum crew">Plan heads</th><th className="text-right" title="Heads from actual volume: actual volume ÷ units per head + minimum crew">Needed heads</th>
+            <th className="text-right">Actual heads</th><th className="text-right" title="Actual − needed, pooled per department and site-day, never below 0">Excess heads</th><th className="text-right" title="Excess heads × ₹ per head-day">Idle cost</th>
             <th className="text-right">₹ per unit</th><th className="text-right">Days</th></tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -146,10 +146,10 @@ function SimpleTable({ rows, q }: { rows: Simple[]; q: Parameters<typeof fnHref>
                 <td><Link href={fnHref(r.fn, q)} className="font-medium text-ink hover:text-accent-ink">{FN_LABEL(r.fn)}</Link><span className="block text-[11px] text-ink-4">{OVERVIEW_FN[r.fn].txn.unit}</span></td>
                 <td className="text-right tabular">{n0(r.projected)}</td>
                 <td className={cn("text-right tabular", r.actual != null && r.projected != null && r.actual < r.projected && "text-warn")}>{n0(r.actual)}</td>
-                <td className="text-right tabular">{hc(r.idealHeads)}</td>
-                <td className="text-right tabular">{hc(r.requiredHeads)}</td>
+                <td className="text-right tabular">{hc(r.planHeads)}</td>
+                <td className="text-right tabular">{hc(r.neededHeads)}</td>
                 <td className="text-right tabular">{hc(r.actualHeads)}</td>
-                <td className={cn("text-right tabular", (r.idleHeads ?? 0) >= 1 && "text-bad")}>{hc(r.idleHeads)}</td>
+                <td className={cn("text-right tabular", (r.excessHeads ?? 0) >= 1 && "text-bad")}>{hc(r.excessHeads)}</td>
                 <td className="text-right tabular">{inr(r.idleCost)}</td>
                 <td className="text-right tabular">{rs(r.perUnit)}</td>
                 <td className="text-right tabular text-ink-3">{r.days}</td>
@@ -158,16 +158,16 @@ function SimpleTable({ rows, q }: { rows: Simple[]; q: Parameters<typeof fnHref>
             <tr className="font-medium">
               <td>Functions total<span className="block text-[11px] font-normal text-ink-4">heads a day add up; support not included</span></td>
               <td className="text-right tabular">{n0(tot((r) => r.projected))}</td><td className="text-right tabular">{n0(t.vol)}</td>
-              <td className="text-right tabular">{hc(tot((r) => r.idealHeads))}</td><td className="text-right tabular">{hc(tot((r) => r.requiredHeads))}</td>
-              <td className="text-right tabular">{hc(tot((r) => r.actualHeads))}</td><td className="text-right tabular">{hc(tot((r) => r.idleHeads))}</td>
+              <td className="text-right tabular">{hc(tot((r) => r.planHeads))}</td><td className="text-right tabular">{hc(tot((r) => r.neededHeads))}</td>
+              <td className="text-right tabular">{hc(tot((r) => r.actualHeads))}</td><td className="text-right tabular">{hc(tot((r) => r.excessHeads))}</td>
               <td className="text-right tabular">{inr(t.idle)}</td><td className="text-right tabular">{rs(t.vol ? t.cost / t.vol : null)}</td><td />
             </tr>
           </tbody>
         </table>
       </div>
       <p className="border-t border-line px-4 py-2.5 text-[12px] text-ink-3">
-        Ideal heads = projected volume ÷ units per head + minimum crew · Required heads = actual volume ÷ units per head + minimum crew · Idle heads = actual heads − required heads (per day, never below 0) ·
-        Idle cost = idle heads × ₹ per head-day (month&apos;s payroll ÷ head-days present) · ₹ per unit = manpower cost ÷ actual volume. Heads are averages a day; volume and ₹ are totals over the days counted.
+        Plan heads = projected volume ÷ units per head + minimum crew · Needed heads = actual volume ÷ units per head + minimum crew · Excess heads = actual − needed, pooled per department and site-day, never below 0 ·
+        Idle cost = excess heads × ₹ per head-day (month&apos;s payroll ÷ head-days present) · ₹ per unit = manpower cost ÷ actual volume. Heads are averages a day (one decimal); volume and ₹ are totals over the days counted.
       </p>
     </Section>
   );
@@ -250,12 +250,12 @@ function MonthTable({ d }: { d: OverviewData }) {
 function Definitions() {
   return (
     <ul className="list-disc space-y-1 px-4 py-3 pl-9 text-[12.5px] text-ink-2">
-      <li>Ideal heads: that day's S&amp;OP projected volume ÷ units per head (IPP), plus the minimum crew — what the attendance app staffs to.</li>
-      <li>Required heads: the same for the volume actually handled that day. Day on day's tint compares actual heads with it.</li>
-      <li>Idle heads: heads present beyond required, per site-day, never below 0. Idle cost: idle heads × that site-month's ₹ per head-day.</li>
+      <li>Plan heads: heads from the projection — that day's S&amp;OP projected volume ÷ units per head (IPP), plus the minimum crew. What the attendance app staffs to.</li>
+      <li>Needed heads: heads from actual volume — the items actually handled that day ÷ units per head, plus the minimum crew. Day on day's tint compares actual heads with it.</li>
+      <li>Excess heads: heads present beyond needed, per department pool and site-day (B2C and B2B Forward channels pooled first, so one channel&apos;s spare heads cover the other&apos;s shortfall), never below 0, then shared back to the channels. Idle cost: excess heads × that site-month&apos;s ₹ per head-day — the same basis, so idle cost = excess heads × rate. &quot;Where to save&quot; uses the same figure.</li>
       <li>Heads: people present per day from attendance, each department once. A month is the average over days with attendance.</li>
       <li>B2C and B2B Forward heads are split between channels by each month's volume (items dispatched ÷ units per head).</li>
-      <li>Heads are whole people, rounded up.</li>
+      <li>Heads are averages a day, shown to one decimal.</li>
       <li>Items handled: pieces put away, items dispatched, pieces moved in inventory audits. The total counts an item at every step.</li>
       <li>Packages / lines: UC packages dispatched; putaway lines (one SKU into one bin).</li>
       <li>Manpower cost: WH payroll sheet (Quess + Keka, before GST) where it has the month, else Cost Master, else salary calculation (head-days × salary master ÷ 23, no OT), marked *.</li>

@@ -1,7 +1,7 @@
 // Self-check: shared maths for the AOP Functions view.
 // node --experimental-strip-types scripts/check-functions.mjs
 import assert from "node:assert/strict";
-import { unitsPerHead, idealHeads, manpowerGap, perUnit, zoneClass, dearerWh, longTailPremium, excessOver, splitSavings } from "../src/server/functions/math.ts";
+import { unitsPerHead, idealHeads, manpowerGap, perUnit, zoneClass, dearerWh, longTailPremium, splitSavings } from "../src/server/functions/math.ts";
 import { workbookActual, workbookMonthVolumes } from "../src/server/functions/workbookHistory.ts";
 
 const close = (a, b, d = 0.01) => assert.ok(Math.abs(a - b) < d, `${a} ≠ ${b}`);
@@ -461,12 +461,12 @@ console.log("functions rulebook scenario OK");
 
 // Day on day + warehouse plan (Task 3, 2 Dec 2026)
 {
-  const { idealDayHeads, avgDayHeads, shiftSplit, sumSites } = await import("../src/server/functions/planMath.ts");
-  assert.equal(idealDayHeads(3000, 750), 4);
-  assert.equal(idealDayHeads(null, 750), null);                        // attendance but no projection: ideal "—", never 0
-  assert.equal(idealDayHeads(0, 750), null);
-  assert.equal(idealDayHeads(3000, null), null);
-  assert.equal(idealDayHeads(3000, 750, 2), 6);                        // + the minimum crew's daily presence
+  const { planDayHeads, avgDayHeads, shiftSplit, sumSites } = await import("../src/server/functions/planMath.ts");
+  assert.equal(planDayHeads(3000, 750), 4);
+  assert.equal(planDayHeads(null, 750), null);                        // attendance but no projection: plan heads "—", never 0
+  assert.equal(planDayHeads(0, 750), null);
+  assert.equal(planDayHeads(3000, null), null);
+  assert.equal(planDayHeads(3000, 750, 2), 6);                        // + the minimum crew's daily presence
   assert.equal(avgDayHeads(90000, 30, 750), 4);
   assert.equal(avgDayHeads(null, 30, 750), null);
   assert.deepEqual(shiftSplit(10, { Day: 30, Night: 10 }), { Day: 7.5, Night: 2.5 });
@@ -477,19 +477,45 @@ console.log("functions rulebook scenario OK");
   console.log("day on day maths OK");
 }
 
-// Simple view: idle = actual − required (actual volume at the norm), never below 0; idle ₹ = idle × ₹ per head-day; same days for every column
+// Simple view: excess = actual − needed (actual volume at the norm), never below 0; idle ₹ = excess × ₹ per head-day; same days for every column
 {
-  const { idleHeads, simpleRow } = await import("../src/server/functions/planMath.ts");
-  assert.equal(idleHeads(12, 9), 3);
-  assert.equal(idleHeads(8, 9), 0);                                    // short-staffed: no idle, never a minus
-  assert.equal(idleHeads(null, 9), null);
-  // day 1: projected 1,200, handled 900 at 100/head → ideal 12, required 9, present 12 → 3 idle × ₹1,000; day 2: on plan, 1 idle; day 3: no projection, left out
-  const d = (projected, txn, heads, rate = 1000) => ({ projected, txn, heads, planHeads: projected == null ? null : projected / 100, idealHeads: txn / 100,
-    cost: heads * rate, idleHeads: idleHeads(heads, txn / 100), idleCost: idleHeads(heads, txn / 100) * rate });
+  const { excessHeads, poolExcess, simpleRow } = await import("../src/server/functions/planMath.ts");
+  assert.equal(excessHeads(12, 9), 3);
+  assert.equal(excessHeads(8, 9), 0);                                  // short-staffed: no excess, never a minus
+  assert.equal(excessHeads(null, 9), null);
+  // day 1: projected 1,200, handled 900 at 100/head → plan 12, needed 9, present 12 → 3 excess × ₹1,000; day 2: on plan, 1 excess; day 3: no projection, left out
+  const d = (projected, txn, heads, rate = 1000) => ({ projected, txn, heads, planHeads: projected == null ? null : projected / 100, neededHeads: txn / 100,
+    cost: heads * rate, excessHeads: excessHeads(heads, txn / 100), idleCost: excessHeads(heads, txn / 100) * rate });
   const r = simpleRow([d(1200, 900, 12), d(1000, 1000, 11), d(null, 500, 9)]);
-  assert.deepEqual(r, { days: 2, projected: 2200, actual: 1900, idealHeads: 11, requiredHeads: 9.5, actualHeads: 11.5, idleHeads: 2, idleCost: 4000, cost: 23000, perUnit: 23000 / 1900 });
+  assert.deepEqual(r, { days: 2, projected: 2200, actual: 1900, planHeads: 11, neededHeads: 9.5, actualHeads: 11.5, excessHeads: 2, idleCost: 4000, cost: 23000, perUnit: 23000 / 1900 });
+  assert.equal(r.idleCost, r.excessHeads * r.days * 1000);             // fixture: idle cost = excess heads × days × rate, one basis
   assert.equal(simpleRow([]).perUnit, null);
-  console.log("simple ideal vs actual OK");
+
+  // pooled per department and site-day: B2C Forward = Shopify 12 present / 10 needed, Marketplace 4 / 6 → pool 16 / 16 → no excess
+  const pairs = [[{ heads: 12, needed: 10 }, { heads: 4, needed: 6 }], [{ heads: 12, needed: 10 }, { heads: 7, needed: 6 }], [{ heads: 3, needed: 1 }, { heads: 5, needed: 2 }],
+    [{ heads: 2, needed: 5 }, { heads: 3, needed: 4 }], [{ heads: 9, needed: 4 }, { heads: null, needed: 6 }]];
+  assert.deepEqual(poolExcess(pairs[0]), [0, 0]);
+  assert.deepEqual(poolExcess(pairs[1]), [2 * 3 / 3, 1 * 3 / 3]);      // pool 19 − 16 = 3, shared 2 : 1 by own excess
+  assert.deepEqual(poolExcess(pairs[4]), [5, null]);                    // unknown member: null, the known one pooled alone
+  for (const p of pairs) {
+    const pooled = poolExcess(p), own = p.map((m) => excessHeads(m.heads, m.needed));
+    const sum = (xs) => xs.reduce((a, x) => a + (x ?? 0), 0);
+    assert.ok(sum(pooled) <= sum(own) + 1e-9, "pooled excess ≤ Σ per-channel excess");
+    pooled.forEach((x, i) => x != null && assert.ok(x <= own[i] + 1e-9 && x >= 0));
+  }
+  // idle cost on a pooled fixture = excess heads × rate
+  const rate = 1000, xs = poolExcess(pairs[2]);                         // pool 8 − 3 = 5
+  assert.equal(xs.reduce((a, x) => a + x, 0), 5);
+  assert.equal(xs.reduce((a, x) => a + x * rate, 0), 5 * rate);
+
+  // averages show one decimal: 0.05 → 0.1, not rounded up to 1
+  const { heads1, heads } = await import("../src/lib/format.ts");
+  assert.equal(heads1(0.05), "0.1");
+  assert.equal(heads(0.05), "1");                                       // the whole-person formatter Cost Control no longer uses for averages
+  assert.equal(heads1(11.46), "11.5");
+  assert.equal(heads1(1234.56), "1,234.6");
+  assert.equal(heads1(null), "—");
+  console.log("plan / needed / excess OK");
 }
 
 // Plan endpoint auth (Task 4)
@@ -514,12 +540,8 @@ console.log("functions rulebook scenario OK");
   console.log("order type split OK");
 }
 
-// where to save: excess ₹ sums signed days with both sides known; splitting = extra shipments × CPS
-const ex = excessOver([{ heads: 12, idealHeads: 10, cost: 1200, idealCost: 1000 }, { heads: 8, idealHeads: 10, cost: 800, idealCost: 1000 }, { heads: 9, idealHeads: null, cost: 900, idealCost: null }]);
-assert.equal(ex.rupees, 0); assert.equal(ex.heads, 0);
-assert.equal(excessOver([{ heads: 1, idealHeads: null, cost: 1, idealCost: null }]), null);
+// where to save: splitting = extra shipments × CPS (excess heads are poolExcess, checked above)
 assert.deepEqual(splitSavings(106194, 106518, 50), { extra: 324, rupees: 16200 });
-assert.deepEqual(excessOver([{ heads: 12, idealHeads: 10, cost: 1200, idealCost: 1000 }, { heads: 11, idealHeads: 10, cost: 1100, idealCost: 1000 }]), { rupees: 300, heads: 1.5 });
 
 // Average day on roll (final review): 9,000 a month over 30 days = 300 a day; ÷ 100 per head = 3 on the floor; on roll ⌈300 × 30 ÷ 23 ÷ 100 × 1.1⌉ = 5, + crew 2 = 7
 {
@@ -527,10 +549,6 @@ assert.deepEqual(excessOver([{ heads: 12, idealHeads: 10, cost: 1200, idealCost:
   assert.deepEqual(avgDayIdeal(9000, 100, 30, 23, 2, 1000), { heads: 7, cost: (3 + (2 * 23) / 30) * 30 * 1000 }); // floor heads × days × rate = head-days × rate
   assert.deepEqual(avgDayIdeal(null, 100, 30, 23, 2, 1000), { heads: null, cost: null });
   assert.equal(avgDayIdeal(9000, 100, 30, 23, 0, null).cost, null);
-  // a pool's excess nets across its functions per day (B2C Forward: Shopify over, Marketplace under)
-  const day = (a, b) => ({ heads: a.heads + b.heads, idealHeads: a.i + b.i, cost: a.cost + b.cost, idealCost: a.ic + b.ic });
-  const pooled = excessOver([day({ heads: 12, i: 10, cost: 1200, ic: 1000 }, { heads: 4, i: 6, cost: 400, ic: 600 })]);
-  assert.deepEqual(pooled, { rupees: 0, heads: 0 });
 }
 
 // day view range: defaults to the last 30 days to yesterday, never past yesterday, at most 186 days

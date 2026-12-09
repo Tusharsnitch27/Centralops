@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { n0 } from "@/components/aop/processing/bits";
-import { heads as hc } from "@/lib/format";
+import { heads1 as hc } from "@/lib/format";
 import { FN } from "@/server/functions/types";
 import type { DodCell, DodData } from "@/server/functions/dayOnDay";
 import type { Key } from "@/server/functions/costBase";
@@ -15,19 +15,19 @@ const COLS: { k: Key; label: string }[] = [...(Object.keys(FN) as (keyof typeof 
 
 const k1 = (v: number | null) => (v == null ? "—" : Math.abs(v) >= 1000 ? `₹${(v / 1000).toFixed(1)}k` : `₹${Math.round(v)}`);
 const show = (c: DodCell, m: DodMode) => (m === "heads" ? hc(c.heads) : m === "item" ? (c.perTxn == null ? "—" : `₹${c.perTxn.toFixed(2)}`) : k1(c.cost));
-/** (actual − ideal) ÷ ideal on the shown measure (₹ per item is tinted on ₹, its ideal being a cost). */
+/** (actual − needed) ÷ needed on the shown measure (₹ per item is tinted on ₹, its needed figure being a cost). */
 const over = (c: DodCell, m: DodMode) => {
-  const [a, i] = m === "heads" ? [c.heads, c.idealHeads] : [c.cost, c.idealCost];
+  const [a, i] = m === "heads" ? [c.heads, c.neededHeads] : [c.cost, c.neededCost];
   return a == null || i == null || i <= 0 ? null : (a - i) / i;
 };
 const full = (v: number | null) => (v == null ? "—" : `₹${Math.round(v).toLocaleString("en-IN")}`);
-const tip = (c: DodCell, m: DodMode) => c.idealCost == null && c.idealHeads == null ? "No ideal"
-  : m === "item" ? `${c.perTxn == null ? "—" : `₹${c.perTxn.toFixed(2)}`} · ideal ${c.idealCost == null || !c.txn ? "—" : `₹${(c.idealCost / c.txn).toFixed(2)}`} per item`
-  : `${m === "heads" ? `${hc(c.heads)} heads` : full(c.cost)} · ideal ${m === "heads" ? `${hc(c.idealHeads)} heads` : `${full(c.idealCost)} · ${hc(c.idealHeads)} heads`}`;
+const tip = (c: DodCell, m: DodMode) => c.neededCost == null && c.neededHeads == null ? "No needed heads (no norm or no volume)"
+  : m === "item" ? `${c.perTxn == null ? "—" : `₹${c.perTxn.toFixed(2)}`} · needed ${c.neededCost == null || !c.txn ? "—" : `₹${(c.neededCost / c.txn).toFixed(2)}`} per item`
+  : `${m === "heads" ? `${hc(c.heads)} heads` : full(c.cost)} · needed ${m === "heads" ? `${hc(c.neededHeads)} heads` : `${full(c.neededCost)} · ${hc(c.neededHeads)} heads`}`;
 const tint = (r: number | null) => (r == null || r <= 0 ? "" : r <= 0.15 ? "bg-warn-soft" : "bg-bad-soft");
 
-/** Day on day: the selected days, newest first, actual per function with a tint for how far it ran over its ideal; plan line for the latest day with attendance. */
-export function DayOnDay({ d, q, mode, plan }: { d: DodData; q: FnQuery & { site: NonNullable<FnQuery["site"]> }; mode: DodMode; plan: { day: string; depts: { dept: string; present: number | null; needed: number | null }[] } | null }) {
+/** Day on day: the selected days, newest first, actual per function with a tint for how far it ran over its needed heads; plan line for the latest day with attendance. */
+export function DayOnDay({ d, q, mode, plan }: { d: DodData; q: FnQuery & { site: NonNullable<FnQuery["site"]> }; mode: DodMode; plan: { day: string; depts: { dept: string; present: number | null; plan: number | null }[] } | null }) {
   const deploys = (day: string) => d.deploys.filter((x) => x.day === day).map((x) => `${Math.round(x.heads)} ${x.fromDept} → ${x.toDept}${q.site === "Both" ? ` (${x.site})` : ""}`);
   return (
     <div className="px-4 py-3">
@@ -49,7 +49,7 @@ export function DayOnDay({ d, q, mode, plan }: { d: DodData; q: FnQuery & { site
                     const c = d.rows[day]![k], r = over(c, mode);
                     return (
                       <td key={k} className={cn("text-right tabular", k === "total" && "font-medium", tint(r), r != null && r > 0.15 && "font-medium text-bad")}
-                        title={tip(c, mode) + (r != null && r > 0 ? ` · +${Math.round(100 * r)} % over ideal` : "")}>{show(c, mode)}</td>
+                        title={tip(c, mode) + (r != null && r > 0 ? ` · +${Math.round(100 * r)} % over needed` : "")}>{show(c, mode)}</td>
                     );
                   })}
                 </tr>
@@ -60,9 +60,9 @@ export function DayOnDay({ d, q, mode, plan }: { d: DodData; q: FnQuery & { site
       </div>
       {plan && (
         <p className="mt-2 text-[12px] text-ink-3">
-          {fmtDate(plan.day)} · present / needed:{" "}
+          {fmtDate(plan.day)} · present / plan heads:{" "}
           {plan.depts.map((x, i) => (
-            <span key={x.dept} className={x.present != null && x.needed != null && x.present < x.needed ? "text-bad" : undefined}>{i > 0 && " · "}{x.dept} {n0(x.present)} / {hc(x.needed)}</span>
+            <span key={x.dept} className={x.present != null && x.plan != null && x.present < x.plan ? "text-bad" : undefined}>{i > 0 && " · "}{x.dept} {n0(x.present)} / {hc(x.plan)}</span>
           ))}
         </p>
       )}

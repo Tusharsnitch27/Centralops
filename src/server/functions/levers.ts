@@ -5,11 +5,12 @@ import { addDays, monthStart, today } from "@/lib/dates";
 import { dayOnDay } from "./dayOnDay";
 import { crossZone } from "./retail";
 import { categoryView } from "./category";
-import { excessOver, splitSavings } from "./math";
+import { splitSavings } from "./math";
 import { FN_LABEL } from "./overview";
 import { OVERVIEW_FN, sumAll } from "./overviewMath";
 import { functionView } from "./view";
 import { memo } from "./sources";
+import { heads1 } from "@/lib/format";
 import type { FnKey, FnSite } from "./types";
 
 /** One row of the overview's "Where to save": ₹ a month (null = needs input) and the function page where the number lives. */
@@ -40,11 +41,12 @@ async function build(site: FnSite): Promise<Lever[]> {
        from fn_category_month c where c.stream = 'B2C Shopify' and c.category = '(all)' and c.metric in ('orders', 'packages') and c.site = any($1::text[]) and c.month = $2::date`, [sites, from])),
   ]);
   const out: Lever[] = [];
-  // one row per department: functions sharing a pool (B2C / B2B Forward) are one team, so their (cost − ideal) is summed per day
+  // one row per department, on the overview's basis: excess heads pooled per site-day (planMath.poolExcess) and their idle cost
   if (dod) for (const dept of new Set(FNS.map((f) => OVERVIEW_FN[f].dept))) {
-    const pool = FNS.filter((f) => OVERVIEW_FN[f].dept === dept), sum = (d: string, k: "heads" | "idealHeads" | "cost" | "idealCost") => sumAll(pool.map((f) => dod.rows[d]![f][k]));
-    const e = excessOver(dod.days.map((d) => ({ heads: sum(d, "heads"), idealHeads: sum(d, "idealHeads"), cost: sum(d, "cost"), idealCost: sum(d, "idealCost") })));
-    if (e && e.rupees > 0) out.push({ label: `Excess heads · ${pool.length > 1 ? dept : FN_LABEL(pool[0]!)} (≈ ${Math.round(e.heads)} heads a day)`, rupees: e.rupees, fn: pool[0]! });
+    const pool = FNS.filter((f) => OVERVIEW_FN[f].dept === dept);
+    const days = dod.days.map((d) => ({ x: sumAll(pool.map((f) => dod.rows[d]![f].excessHeads)), r: sumAll(pool.map((f) => dod.rows[d]![f].idleCost)) })).filter((d) => d.x != null && d.r != null);
+    const rupees = days.reduce((a, d) => a + d.r!, 0), perDay = days.length ? days.reduce((a, d) => a + d.x!, 0) / days.length : 0;
+    if (rupees > 0) out.push({ label: `Idle cost · ${pool.length > 1 ? dept : FN_LABEL(pool[0]!)} (${heads1(perDay)} excess heads a day)`, rupees, fn: pool[0]! });
   }
   const nd = view?.scenario?.needed.find((x) => x.key.slice(0, 7) === from.slice(0, 7));
   if (nd?.asIsCost != null && nd.cost != null) out.push({ label: "Rulebook staffing", rupees: nd.asIsCost - nd.cost, fn: "b2b_retail" });

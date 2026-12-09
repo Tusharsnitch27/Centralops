@@ -29,6 +29,9 @@ export function num(v: number | null | undefined, opts: { sign?: boolean } = {})
 }
 /** Heads as whole people, rounded up (12.2 → 13); the epsilon keeps 12.0000001 at 12. */
 export const heads = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : inr0.format(Math.ceil(v - 1e-6) || 0));
+/** Average heads a day, one decimal (Cost Control: 0.05 shows 0.1, not a rounded-up 1). */
+const fix1 = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export const heads1 = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : fix1.format(Math.round(v * 10 + 1e-9) / 10));
 export const pct = (v: number | null | undefined, digits = 0, sign = false) =>
   v == null || !Number.isFinite(v) ? "—" : `${sign && v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v * 100).toFixed(digits)}%`;
 
