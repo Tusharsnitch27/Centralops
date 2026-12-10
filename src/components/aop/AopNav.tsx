@@ -27,7 +27,7 @@ const UTIL: { key: AopTab; label: string; path: string }[] = [
   { key: "data", label: "Data", path: "/aop/data" },
 ];
 
-/** Shared AOP page header: title, cycle switcher, sub-nav. Packaging (₹ cost) only for people with Cost Control. */
+/** Shared AOP page header: title, cycle switcher, sub-nav. Packaging and Unit costs (₹ cost) only for people with Cost Control. */
 export async function AopHeader({ active, cycleId, cycles, title, subtitle, eyebrow, actions, counts }: {
   active: AopTab; cycleId: string | null; cycles: CycleLite[]; title: ReactNode; subtitle?: ReactNode; eyebrow?: ReactNode; actions?: ReactNode;
   counts?: Partial<Record<AopTab, number>>;
@@ -48,7 +48,7 @@ export async function AopHeader({ active, cycleId, cycles, title, subtitle, eyeb
           {GROUPS.map((g) => (
             <div key={g.label} className="seg">
               <span className="seg-label">{g.label}</span>
-              {g.tabs.filter((t) => pkg || t.key !== "packaging").map((t) => (
+              {g.tabs.filter((t) => pkg || (t.key !== "packaging" && t.key !== "cost")).map((t) => (
                 <Link key={t.key} href={`${t.path}${qs}`} scroll={false} data-on={t.key === active} aria-current={t.key === active ? "page" : undefined} className="seg-item gap-1.5">
                   {t.label}
                   {!!counts?.[t.key] && <span className="rounded-md bg-accent-soft px-1.5 text-[11px] font-semibold tabular text-accent-ink">{counts[t.key]}</span>}

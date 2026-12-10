@@ -3,6 +3,7 @@ import { ButtonLink, EmptyState } from "@/components/ui";
 import { AopHeader, cycleQs } from "@/components/aop/AopNav";
 import { MonthSummary } from "@/components/aop/MonthSummary";
 import { requireUser } from "@/server/auth";
+import { canCostControl } from "@/server/auth/grants";
 import { listCycles, loadModel, resolveCycle } from "@/server/aop/model";
 import { summaryTree } from "@/server/aop/summaryData";
 import { monLabel } from "@/server/aop/calc";
@@ -16,13 +17,13 @@ export const metadata = { title: "AOP" };
 
 export default async function AopSummary({ searchParams }: { searchParams: Promise<{ cycle?: string }> }) {
   const sp = await searchParams;
-  await requireUser();
+  const u = await requireUser();
   const [cycles, cycle] = await Promise.all([listCycles(), resolveCycle(sp.cycle)]);
   if (!cycle) return <NoCycle />;
   const m = (await loadModel(cycle.id))!;
   const last = m.lastClosed ?? null;
   const recent = last ? [addMonths(last, -2), addMonths(last, -1), last] : [];
-  const [tree, hist, storage] = await Promise.all([summaryTree(m), monthHistory(), recent.length ? storageView(recent) : Promise.resolve(null)]);
+  const [tree, hist, storage] = await Promise.all([summaryTree(m), canCostControl(u).then((ok) => (ok ? monthHistory() : null)), recent.length ? storageView(recent) : Promise.resolve(null)]);
   const T = m.totals;
   const qs = cycleQs(cycle.id, cycles);
   return (
@@ -30,7 +31,7 @@ export default async function AopSummary({ searchParams }: { searchParams: Promi
       <AopHeader active="overview" cycleId={cycle.id} cycles={cycles} title={cycle.name}
         subtitle={<>FY {cycle.labels.plan.toLowerCase()} {inr(T.fyPlan)} across {m.functions.length} functions{m.lastClosed ? <> · books closed through {monLabel(m.lastClosed)}</> : null}</>} />
       <MonthSummary tree={tree} reviewHref={`/aop/review${qs}`}
-        unitCosts={storage ? <UnitCosts months={storage.months} href={`/aop/warehouse${qs}`} cps={hist.filter((h) => h.complete).slice(-3)} cpsHref={`/aop/cost${qs}`} /> : null}
+        unitCosts={storage ? <UnitCosts months={storage.months} href={`/aop/warehouse${qs}`} cps={hist ? hist.filter((h) => h.complete).slice(-3) : []} cpsHref={hist ? `/aop/cost${qs}` : undefined} /> : null}
         more={null} />
     </div>
   );

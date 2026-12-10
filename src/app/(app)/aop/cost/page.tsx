@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Badge } from "@/components/ui";
 import { AopHeader } from "@/components/aop/AopNav";
 import { Section } from "@/components/aop/processing/bits";
-import { requireUser } from "@/server/auth";
+import { entitledUser } from "@/server/auth/grants";
+import { NoAccess } from "@/components/ui";
 import { ChannelTable } from "@/components/aop/ChannelTable";
 import { Economics } from "@/components/aop/Economics";
 import { processingMonths } from "@/components/aop/processing/months";
@@ -29,7 +30,7 @@ const ATTENDANCE_FROM = "2026-10-29";
  */
 export default async function CostPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  await requireUser();
+  if (!(await entitledUser("cost_control"))) return <NoAccess what="AOP Cost per day (it shows payroll and packaging cost)" />;
   const site: DaySite = sp.site === "South" || sp.site === "North" ? sp.site : "Both";
   const span = [7, 14, 31].includes(Number(sp.days)) ? Number(sp.days) : 14;
   const to = istDay(1), fromWanted = istDay(span);
