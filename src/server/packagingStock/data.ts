@@ -56,7 +56,7 @@ export async function loadStock() {
     const suggested = suggestedOrder({ usage, leadDays: leadUsed, safetyDays: it.safety_days, cycleDays: it.cycle_days, closing, inTransit, moq: rate?.moq ?? null });
     if (ss.length >= 2 && usage == null) issues.push({ region: it.region, label: it.item, text: "no valid period between counts — usage unknown" });
     return { ...it, lastDate: last?.date ?? null, closing, inTransit, usage, cover, target, leadUsed, low: cover != null && cover < target, suggested, rate,
-      amount: rate?.unit_price != null ? suggested * rate.unit_price : null };
+      amount: rate?.unit_price != null ? Math.round(suggested * rate.unit_price * 100) / 100 : null };
   });
 
   // one draft per vendor from today's suggestions; items without a vendor/price are grouped under "No rate"
