@@ -1,6 +1,6 @@
 // Packaging stock module (auth/grants.canPackagingStock): stock counts per region × code, the item master (codes → items per region),
 // the vendor rate card and approved orders. pstock_* tables are withheld from the admin export without the entitlement.
-// Seeded mappings and rates: owner, 10 Dec 2026 (corrected Planner mappings; rates from the Packaging Master Sheet). Amazon North to confirm.
+// Seeded mappings and rates: owner, 10 Dec 2026 (corrected Planner mappings; rates from the Packaging Master Sheet). Amazon is PM3/PM4/PM5 in both regions (owner, 10 Dec 2026); PM2/NT000244 stays unmapped.
 // Shopify paper bags = Snitch paper bags (Sheet5); Maruthi rates are the agreed ones ("Maruthi Details"), not invoiced. No Small is mapped.
 export const sql = /* sql */ `
 create table pstock_items (
@@ -57,16 +57,9 @@ select r.region, i.item, i.codes from (values ('NORTH'), ('SOUTH')) r(region), (
   ('Myntra polybag MPP4', array['MPP4','NT000504']), ('Myntra polybag MPP7', array['MPP7','NT000505']),
   ('Ajio S', array['PJ05','NT000239']), ('Ajio L', array['PJ07','NT000240']),
   ('Flipkart S', array['NSB2','NT000223']), ('Flipkart L', array['SB4','NSB4','NT000224','NT000225']),
-  ('Shopify paper bag M', array['NT000432']), ('Shopify paper bag L', array['NT000433']), ('Shopify paper bag XL', array['NT000434'])
+  ('Shopify paper bag M', array['NT000432']), ('Shopify paper bag L', array['NT000433']), ('Shopify paper bag XL', array['NT000434']),
+  ('Amazon S', array['PM3','NT000246']), ('Amazon M', array['PM4','NT000247']), ('Amazon L', array['PM5','NT000423'])
 ) i(item, codes);
-
-insert into pstock_items (region, item, codes, note) values
-  ('SOUTH', 'Amazon S', array['PM2','NT000244'], null),
-  ('SOUTH', 'Amazon M', array['PM3','NT000246'], null),
-  ('SOUTH', 'Amazon L', array['PM4','NT000247'], null),
-  ('NORTH', 'Amazon S', array['PM3'], 'to confirm'),
-  ('NORTH', 'Amazon M', array['PM4'], 'to confirm'),
-  ('NORTH', 'Amazon L', array['PM5','NT000423'], 'to confirm');
 
 insert into pstock_rates (item, vendor, unit_price, note) values
   ('Shopify paper bag M', 'Maruthi', 4.20, 'agreed rate; Maruthi invoiced 5.70/8.25/10.85 until Sep-26'),
