@@ -1,6 +1,7 @@
 // Packaging stock module (auth/grants.canPackagingStock): stock counts per region × code, the item master (codes → items per region),
 // the vendor rate card and approved orders. pstock_* tables are withheld from the admin export without the entitlement.
 // Seeded mappings and rates: owner, 10 Dec 2026 (corrected Planner mappings; rates from the Packaging Master Sheet). Amazon North to confirm.
+// Shopify paper bags = Snitch paper bags (Sheet5); Maruthi rates are the agreed ones ("Maruthi Details"), not invoiced. No Small is mapped.
 export const sql = /* sql */ `
 create table pstock_items (
   id serial primary key,
@@ -68,8 +69,9 @@ insert into pstock_items (region, item, codes, note) values
   ('NORTH', 'Amazon L', array['PM5','NT000423'], 'to confirm');
 
 insert into pstock_rates (item, vendor, unit_price, note) values
-  ('Snitch paper bag S', 'Maruthi', 5, null), ('Snitch paper bag M', 'Maruthi', 5.7, null),
-  ('Snitch paper bag L', 'Maruthi', 8.25, null), ('Snitch paper bag XL', 'Maruthi', 10.85, null),
+  ('Shopify paper bag M', 'Maruthi', 4.20, 'agreed rate; Maruthi invoiced 5.70/8.25/10.85 until Sep-26'),
+  ('Shopify paper bag L', 'Maruthi', 6.05, 'agreed rate; Maruthi invoiced 5.70/8.25/10.85 until Sep-26'),
+  ('Shopify paper bag XL', 'Maruthi', 8.95, 'agreed rate; Maruthi invoiced 5.70/8.25/10.85 until Sep-26'),
   ('Ajio L', 'Synpack', 4.98, 'Ajio Big'), ('Ajio S', 'Synpack', 1.98, null),
   ('Myntra polybag MPP4', 'Deangro', 2.4, 'best price'), ('Myntra polybag MPP7', 'Deangro', 4.85, 'best price');
 `;
