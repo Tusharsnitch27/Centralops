@@ -219,10 +219,10 @@ export function Prop({ label, children }: { label: ReactNode; children: ReactNod
 }
 
 /** A page the signed-in person isn't entitled to (e.g. Cost Control without the grant): says so instead of erroring. */
-export function NoAccess({ what }: { what: string }) {
+export function NoAccess({ what, body = "Ask an admin to turn it on for you in Settings › Users & access." }: { what: string; body?: string }) {
   return (
     <div className="card mx-auto mt-10 max-w-lg">
-      <EmptyState title={`You don't have access to ${what}`} body="Ask an admin to turn it on for you in Settings › Users & access." action={<ButtonLink href="/">Back to Summary</ButtonLink>} />
+      <EmptyState title={`You don't have access to ${what}`} body={body} action={<ButtonLink href="/">Back to Summary</ButtonLink>} />
     </div>
   );
 }

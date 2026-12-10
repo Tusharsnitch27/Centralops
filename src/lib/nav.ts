@@ -17,6 +17,7 @@ export const NAV: NavGroup[] = [
   { label: "Programs", items: [
     { href: "/aop", label: "AOP", icon: "Wallet", countKey: "aop", hue: "#ea580c" },
     { href: "/functions", label: "Cost Control", icon: "Warehouse", hue: "#4f46e5" },
+    { href: "/packaging-stock", label: "Packaging stock", short: "Pkg stock", icon: "Boxes", hue: "#b45309" },
     { href: "/sop", label: "S&OP", icon: "PackageSearch", countKey: "sop", hue: "#0891b2" },
   ] },
   // meetings & MoM and the handbook sit together; MoMs can also be started from Summary
@@ -25,7 +26,7 @@ export const NAV: NavGroup[] = [
   ] },
 ];
 
-/** NAV without the items the person isn't entitled to (Cost Control needs its grant — the app layout passes the hrefs to hide). */
+/** NAV without the items the person isn't entitled to (Cost Control and Packaging stock need their grants — the app layout passes the hrefs to hide). */
 export const navFor = (hide: string[] = []): NavGroup[] => NAV.map((g) => ({ ...g, items: g.items.filter((i) => !hide.includes(i.href)) })).filter((g) => g.items.length);
 
 /** Sub-sections rendered as tabs at the top of a work area. */

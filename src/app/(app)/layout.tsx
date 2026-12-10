@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { requireUser } from "@/server/auth";
-import { canCostControl } from "@/server/auth/grants";
+import { canCostControl, canPackagingStock } from "@/server/auth/grants";
 import { navCounts } from "@/server/shell/counts";
 import { Topbar } from "@/components/shell/Topbar";
 import { BottomNav, NavRail } from "@/components/shell/NavRail";
@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const [counts, jar, cost] = await Promise.all([navCounts(user), cookies(), canCostControl(user)]);
-  const hide = cost ? [] : ["/functions"];
+  const [counts, jar, cost, pstock] = await Promise.all([navCounts(user), cookies(), canCostControl(user), canPackagingStock(user)]);
+  const hide = [...(cost ? [] : ["/functions"]), ...(pstock ? [] : ["/packaging-stock"])];
   return (
     <Toaster>
       <div className="flex min-h-dvh">
