@@ -26,7 +26,7 @@ export function granted(grants: Grant[], ids: (string | null)[], min: GrantLevel
 /**
  * Entitlements: a `permissions` row on the person (entity_type = the entitlement, entity_id null). No role bypass — admins need the row too.
  *  cost_control    — Cost Control (/functions), AOP › Packaging and the payroll / packaging tables in the admin export. Toggled in Settings › Users.
- *  packaging_stock — the packaging stock module (not built yet). Seeded by migration only; not grantable from the UI.
+ *  packaging_stock — Packaging stock (/packaging-stock) and the pstock_* tables in the admin export. Seeded by migration only; not grantable from the UI.
  */
 export type Entitlement = "cost_control" | "packaging_stock";
 const has = cache(async (userId: string, e: Entitlement) =>
@@ -43,5 +43,11 @@ export async function entitledUser(e: Entitlement): Promise<User | null> {
 export async function requireCostControl(): Promise<User> {
   const u = await entitledUser("cost_control");
   if (!u) throw new Error("You don't have access to Cost Control — ask an admin");
+  return u;
+}
+/** For packaging stock actions, loaders and routes: throws unless the signed-in user holds the packaging_stock entitlement. */
+export async function requirePackagingStock(): Promise<User> {
+  const u = await entitledUser("packaging_stock");
+  if (!u) throw new Error("You don't have access to Packaging stock");
   return u;
 }
