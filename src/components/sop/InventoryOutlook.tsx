@@ -31,7 +31,7 @@ export async function InventoryOutlook() {
             </div>
           ))}
         </div>
-        <p className="mt-2 px-1 text-[11.5px] text-ink-4">Starts from {fwd.startSource}. This month counts only the days still to come (day {fwd.through + 1} onward); later months roll forward. Flows without a South/North split use their latest planned split. Pre-pack stock is held separately and isn’t included.</p>
+        <p className="mt-2 px-1 text-[11.5px] text-ink-4">Starts from {fwd.startSource}. This month counts only the days still to come (day {fwd.through + 1} onward); later months roll forward. Flows without a South/North split use their latest planned split. Stock counts both areas — main racks plus the floor area (non-apparel and pre-packs in pieces) — against both capacities.</p>
       </section>
   );
 }

@@ -77,7 +77,7 @@ export async function leaderBrief(months: string[], label: string) {
 }
 
 /**
- * Forward look. Projections by flow (stream inputs), and an inventory outlook per warehouse:
+ * Forward look. Projections by flow (stream inputs), and an inventory outlook per warehouse (all stock: main area + floor area incl. pre-packs in pieces, against both capacities):
  * current month = latest actual stock + projected inward/returns for the days still to come − every outward flow for those days;
  * later months roll forward. Flows without a South/North split use that flow's latest planned split.
  */
@@ -94,8 +94,8 @@ export async function forwardLook(n = 3) {
       `select view_key, row_label ilike 'shopify%' as shopify, sum(coalesce(south_plan,0))::float8 as sp, sum(coalesce(north_plan,0))::float8 as np from sop_review_rows
        where period = (select max(period) from sop_review_rows where view_key in ('b2c','b2b_mp') and south_plan is not null) and view_key in ('b2c','b2b_mp') group by 1, 2`),
     q<{ south: number; north: number }>(`select sum(case when warehouse = 'South' then coalesce(b2c,0) end)::float8 as south, sum(case when warehouse = 'North' then coalesce(b2c,0) end)::float8 as north from sop_returns where period = (select max(period) from sop_returns)`),
-    q<{ day: string; region: string; units: number }>(`select day::text as day, region, sum(units)::float8 as units from sop_inventory_daily where day = (select max(day) from sop_inventory_daily) group by 1, 2`),
-    q<{ warehouse: "South" | "North"; inventory: number | null; capacity: number }>(`select warehouse, inventory::float8 as inventory, capacity::float8 as capacity from sop_wh_capacity where period = $1`, [cur]),
+    q<{ day: string; region: string; units: number }>(`select day::text as day, region, sum(units + coalesce(special_units,0) + coalesce(prepack_units,0))::float8 as units from sop_inventory_daily where day = (select max(day) from sop_inventory_daily) group by 1, 2`),
+    q<{ warehouse: "South" | "North"; inventory: number | null; capacity: number }>(`select warehouse, (inventory + coalesce(special_units,0) + coalesce(prepack_units,0))::float8 as inventory, (capacity + coalesce(special_capacity,0))::float8 as capacity from sop_wh_capacity where period = $1`, [cur]),
     q<{ through_day: number }>(`select through_day from sop_review_periods where period = $1`, [cur]),
   ]);
   const through = invDaily.length ? Number(invDaily[0].day.slice(8, 10)) : period[0]?.through_day ?? new Date().getUTCDate();

@@ -8,7 +8,7 @@ import { MP_HEADCOUNT, rupees } from "./math";
  *  monthly cost      = Cost Master warehousing + manpower + OT (packaging is its own line)
  *  storage & handling = approved Storage & handling slices: every warehousing head + the Inward / Inventory / Housekeeping
  *                       headcount share of manpower + OT
- *  storage per item   = S&H ÷ average on-hand units (snitch_final_inventory_wh2, day-on-day ÷ days)
+ *  storage per item   = S&H ÷ average on-hand units (snitch_final_inventory_wh2 stock formula, pre-packs in pieces, day-on-day ÷ days)
  *  bins               = each category's average units ÷ its units per bin in today's bin snapshot (INVENTORY_BIN_ANALYSIS, WH1 + WH2 + North; a shared shelf is split by units) (the Emiza method: avg inventory ÷
  *                       bin capacity, with capacity measured, not assumed); holding cost by category = S&H × its share of bins
  *  inward per item    = Inward department's headcount share of manpower + OT ÷ category inward units (S&OP putaway actuals)

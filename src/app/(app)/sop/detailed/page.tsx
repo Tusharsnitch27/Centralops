@@ -240,7 +240,7 @@ async function ByCategory({ kind, month }: { kind: "outward" | "storage"; month?
           <p className="border-t border-line px-3 py-2 text-[11.5px] text-ink-4">
             {kind === "outward"
               ? "Items dispatched in the month (Unicommerce). B2C = Shopify + marketplaces; B2B = retail stores + B2B marketplaces. Refreshed with the Cost Control feed."
-              : "Average good units on hand a day in the month (warehouse inventory snapshot). Stock is one pool, not held per channel, so storage is split South / North."}
+              : "Average stock on hand a day in the month: good + bad + blocked + not found + putaway pending, pre-packs in pieces — as the monthly inventory flow counts it. Stock is one pool, not held per channel, so storage is split South / North."}
           </p>
         </div>
       )}

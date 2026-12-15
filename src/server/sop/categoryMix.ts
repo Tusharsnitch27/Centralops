@@ -4,7 +4,7 @@ import { q } from "../db";
 /**
  * S&OP › Detailed › By category, one month at a time.
  *  Outward: items dispatched per category (fn_category_month, metric 'units', Unicommerce), B2C = Shopify + marketplaces, B2B = retail stores + B2B marketplaces.
- *  Storage: average units on hand per category (wcm_inv_cat, snitch_final_inventory_wh2 good inventory), South / North — stock is one pool, not held per channel.
+ *  Storage: average units on hand per category (wcm_inv_cat, snitch_final_inventory_wh2: the warehouse-team stock formula, pre-packs in pieces), South / North — stock is one pool, not held per channel.
  */
 const B2C = ["B2C Shopify", "B2C Marketplace"], B2B = ["B2B Retail", "B2B Marketplace"];
 export type CatRow = { category: string; a: number; b: number };

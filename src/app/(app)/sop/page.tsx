@@ -35,6 +35,9 @@ export default async function SopSummary({ searchParams }: { searchParams: Promi
   const outDaily = b.daily.views.filter((v) => v.flow === "Outwards" && v.metric !== "orders").reduce((a, v) => ({ off: a.off + v.total.up + v.total.down, n: a.n + v.total.judged }), { off: 0, n: 0 });
   const wh = (w: "South" | "North") => d.wh[w].filter((p) => p.util != null && per.sel.months.includes(p.period)).at(-1) ?? d.wh[w].filter((p) => p.util != null).at(-1);
   const s = wh("South"), n = wh("North");
+  // all stock (main + floor area, pre-packs in pieces) against both capacities — as the monthly inventory flow counts it
+  const all = (p?: (typeof s)) => (p && p.inventory != null ? (p.inventory + (p.spUsed ?? 0)) / (p.capacity + (p.spCap ?? 0)) : null);
+  const su = all(s), nu = all(n);
   return (
     <div>
       <PeriodPicker base="/sop" grain={per.grain} options={per.options} selected={per.sel.key} partial={per.partial} />
@@ -51,9 +54,9 @@ export default async function SopSummary({ searchParams }: { searchParams: Promi
         <Kpi label="Inward accuracy" value={pc(inward?.acc)} tone={accTone(inward?.acc)} sub={inward ? <>plan {L(inward.tp)} · actual {L(inward.ta)}</> : null} />
         <Kpi label="Outward days off plan (>20%, items)" value={outDaily.n ? `${outDaily.off} / ${outDaily.n}` : "—"} tone={outDaily.n ? (outDaily.off / outDaily.n >= 0.4 ? "bad" : outDaily.off / outDaily.n >= 0.2 ? "warn" : "ok") : undefined}
           sub={outDaily.n ? "flow-days across B2C, B2B-MP, Retail" : "needs daily actuals (Snowflake)"} />
-        <Kpi label="Warehouse utilisation" value={`${pc(s?.util)} · ${pc(n?.util)}`} tone={(s?.util ?? 0) >= 0.95 || (n?.util ?? 0) >= 0.95 ? "bad" : (s?.util ?? 0) >= 0.85 || (n?.util ?? 0) >= 0.85 ? "warn" : "ok"}
+        <Kpi label="Warehouse utilisation" value={`${pc(su)} · ${pc(nu)}`} tone={(su ?? 0) >= 0.95 || (nu ?? 0) >= 0.95 ? "bad" : (su ?? 0) >= 0.85 || (nu ?? 0) >= 0.85 ? "warn" : "ok"}
           sub={<>South · North{s ? ` · ${MON(s.period)}` : ""}{(() => { const used = (s?.inventory ?? 0) + (n?.inventory ?? 0); const ns = (s?.bad ?? 0) + (s?.other ?? 0) + (n?.bad ?? 0) + (n?.other ?? 0);
-            return used && ns ? <> · <span className={ns / used >= 0.08 ? "text-bad" : "text-warn"}>{pc(ns / used)} not sellable</span></> : " · pre-packs held separately"; })()}</>} />
+            return used && ns ? <> · <span className={ns / used >= 0.08 ? "text-bad" : "text-warn"}>{pc(ns / used)} not sellable</span></> : " · incl. pre-packs"; })()}</>} />
       </div>
 
       <section className="mb-6">

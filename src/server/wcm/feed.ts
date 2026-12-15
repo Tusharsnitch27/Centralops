@@ -312,8 +312,15 @@ export const CAT = (col: string) => `CASE UPPER(TRIM(${col})) WHEN 'SHIRT' THEN 
   WHEN 'JACKET' THEN 'JACKETS' WHEN 'JOGGERS' THEN 'JOGGERS & TRACKPANTS' WHEN 'TRACKPANTS' THEN 'JOGGERS & TRACKPANTS' WHEN 'FOOTWEAR' THEN 'SHOES'
   WHEN 'PYJAMAS' THEN 'NIGHT SUIT & PYJAMAS' ELSE COALESCE(NULLIF(UPPER(TRIM(${col})), ''), '(NO CATEGORY)') END`;
 const INV = "snitch_db.maplemonk.snitch_final_inventory_wh2";
+// Stock as S&OP counts it (sop/sync pullInventory, the warehouse team formula): INVENTORY + Bad + Blocked + Not Found + Putaway Pending,
+// pre-packs in pieces (PP4-… = 4 a pack, else from the item name). Was INVENTORY alone with a pack counted as 1 (15 Dec 2026).
+const INV_NUM = (c: string) => `COALESCE(TRY_TO_NUMBER(REPLACE(TO_VARCHAR(${c}), ',', ''), 38, 4), 0)`;
+const INV_STOCK = ["inventory", '"Bad Inventory"', '"Inventory Blocked"', '"Not Found"', '"Putaway Pending"'].map(INV_NUM).join(" + ");
+const INV_PP = `IFF("Item SkuCode" ILIKE 'PP%' OR COALESCE("Item Type Name", '') ILIKE 'PP%' OR COALESCE("Item Type Name", '') ILIKE '%pre%pack%',
+  COALESCE(TRY_TO_NUMBER(REGEXP_SUBSTR("Item SkuCode", '^PP([0-9]+)', 1, 1, 'ie', 1)), TRY_TO_NUMBER(REGEXP_SUBSTR("Item Type Name", 'PP ?([0-9]+)', 1, 1, 'ie', 1)),
+    TRY_TO_NUMBER(REGEXP_SUBSTR("Item Type Name", '([0-9]+) ?(pcs|pc|pieces|piece)', 1, 1, 'ie', 1)), 1), 1)`;
 export const INV_CAT_SQL = `SELECT TO_VARCHAR(DATE_TRUNC('month', date), 'YYYY-MM-DD') AS month, ${SITE("facility")} AS site, ${CAT('"Category Name"')} AS category,
-  SUM(TRY_TO_NUMBER(inventory::string)) / COUNT(DISTINCT date) AS avg_units, COUNT(DISTINCT date) AS days
+  SUM((${INV_STOCK}) * ${INV_PP}) / COUNT(DISTINCT date) AS avg_units, COUNT(DISTINCT date) AS days
 FROM ${INV} WHERE date >= TO_DATE('{from}') AND facility IN ('SAPL-WH1','SAPL-WH2','SAPL-NORTH-TAURU') GROUP BY 1, 2, 3`;
 // Bins: INVENTORY_BIN_ANALYSIS (daily, all three warehouses, SKU category on the row). uc_new_get_shelfwise_inventory
 // only ever held SAPL-WH2, which left North with no bins and WH1 priced at WH2's packing (7 Dec 2026).
