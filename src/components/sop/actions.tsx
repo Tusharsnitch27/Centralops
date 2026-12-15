@@ -30,7 +30,6 @@ const MAIN = [
   { key: "detailed", href: "/sop/detailed", label: "Detailed" },
   { key: "inputs", href: "/sop/inputs", label: "Inputs" },
   { key: "capacity", href: "/sop/capacity", label: "Capacity" },
-  { key: "review", href: "/sop/review", label: "Review meeting" },
   { key: "cost", href: "/sop/cost", label: "Processing cost", wip: true },
   { key: "productivity", href: "/sop/productivity", label: "Productivity", wip: true },
   { key: "sla", href: "/sop/sla", label: "Service levels", wip: true },

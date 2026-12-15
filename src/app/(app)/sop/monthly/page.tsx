@@ -10,6 +10,7 @@ import { resolvePeriod } from "@/server/sop/period";
 import { lastRuns } from "@/server/sop/sync";
 import { requireUser } from "@/server/auth";
 import { ago } from "@/lib/dates";
+import { InventoryOutlook } from "@/components/sop/InventoryOutlook";
 
 export const metadata = { title: "S&OP · Monthly review" };
 
@@ -39,6 +40,7 @@ export default async function SopMonthlyReview({ searchParams }: { searchParams:
                 <tbody>{daily.views.map((v) => <tr key={v.key}><td className="font-medium">{v.title}</td><td className="text-right tabular text-[#2563eb]">{v.total.up}</td><td className="text-right tabular text-bad">{v.total.down}</td><td className="text-right tabular text-ok">{v.total.ok}</td></tr>)}</tbody></table>
                 <p className="border-t border-line px-3 py-2 text-[11.5px] text-ink-4">Pick a single month to see the day-by-day grid.</p></div>}
       </section>
+      <InventoryOutlook />
     </div>
   );
 }

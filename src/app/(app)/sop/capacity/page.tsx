@@ -97,8 +97,9 @@ export default async function SopCapacity({ searchParams }: { searchParams: Prom
       </Card>
 
       {/* outlook */}
-      <Card>
-        <CardHeader title="Outlook" subtitle="Available − required per day, next three months · red = breach" />
+      <section className="space-y-2">
+        <h2 className="label-caps px-1">Detail</h2>
+      <Collapsible id="sop:cap-outlook" title="Outlook · next three months" sub="Available − required per day · red = breach">
         <div className="overflow-x-auto">
           <table className="table-base">
             <thead>
@@ -129,10 +130,9 @@ export default async function SopCapacity({ searchParams }: { searchParams: Prom
             </tbody>
           </table>
         </div>
-      </Card>
-      <section className="space-y-2 pt-2">
-        <h2 className="label-caps px-1">Month on month · available − required (per day)</h2>
-        <div className="card overflow-x-auto">
+      </Collapsible>
+      <Collapsible id="sop:cap-mom" title="Month on month" sub="Available − required per day, every month">
+        <div className="overflow-x-auto">
           <table className="table-base min-w-[720px]">
             <thead><tr><th>Department</th><th>WH</th>{momMonths.map((m) => <th key={m} className="text-right">{fmtMonth(m)}</th>)}</tr></thead>
             <tbody>{momDepts.flatMap((dep) => WHS.map((wh, i) => (
@@ -148,10 +148,7 @@ export default async function SopCapacity({ searchParams }: { searchParams: Prom
           </table>
           <p className="border-t border-line px-3 py-2 text-[11.5px] text-ink-4">Red = short of capacity that month. Hover for required vs available.</p>
         </div>
-      </section>
-
-      <section className="space-y-2 pt-2">
-        <h2 className="label-caps px-1">Planning tools</h2>
+      </Collapsible>
         <Collapsible id="sop:ob-capacity" title="Outbound capacity · day level" sub="Marketplace + Retail outbound needed vs capacity planned, per warehouse — red days are short">
           <OutboundCapacity rows={obRows} canEdit={canEdit(u)} />
         </Collapsible>

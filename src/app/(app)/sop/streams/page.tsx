@@ -1,6 +1,6 @@
 import { requireSopOverview } from "@/server/sop/access";
 import Link from "next/link";
-import { ArrowRight, CalendarClock, ClipboardList, Gauge, Warehouse } from "lucide-react";
+import { ArrowRight, ClipboardList, Gauge, Warehouse } from "lucide-react";
 import { Avatar, AvatarStack, Badge, ButtonLink, Card, CardHeader, EmptyState, SectionTitle } from "@/components/ui";
 import { TaskList } from "@/components/tasks/TaskRow";
 import { AccuracyText, DemoBadge, SubChip, Variance } from "@/components/sop/bits";
@@ -8,7 +8,7 @@ import { CreateActionButton, NoteButton, RemindAllButton, RemindButton } from "@
 import { listPeople } from "@/server/core/people";
 import { getOverview, WH_LABEL } from "@/server/sop/queries";
 import { dueLabel, isOpenSub, metricLabel } from "@/server/sop/model";
-import { addDays, dateOf, fmtDate, fmtMonth, fmtTime, relDay } from "@/lib/dates";
+import { addDays, fmtDate, fmtMonth } from "@/lib/dates";
 import { num, pct, plural } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
@@ -33,7 +33,7 @@ export default async function SopOverview() {
   return (
     <div className="space-y-8">
       {/* -------- exceptions -------- */}
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 md:grid-cols-3">
         <Card className="flex flex-col p-4">
           <div className="eyebrow mb-2 flex items-center gap-1.5"><ClipboardList size={12} />Inputs · {fmtMonth(o.next)}</div>
           {pendingStreams.length ? (
@@ -94,21 +94,6 @@ export default async function SopOverview() {
           </div>
         </Card>
 
-        <Card className="flex flex-col p-4">
-          <div className="eyebrow mb-2 flex items-center gap-1.5"><CalendarClock size={12} />Next review</div>
-          {o.nextReview ? (
-            <>
-              <div className="font-serif text-[19px] leading-tight text-ink">{relDay(dateOf(o.nextReview.starts_at), o.td)}, {fmtTime(o.nextReview.starts_at)}</div>
-              <p className="mt-1 text-[12.5px] text-ink-3">{o.nextReview.title} · {fmtDate(dateOf(o.nextReview.starts_at), { dow: true })}</p>
-              <p className="mt-3 text-[12.5px] text-ink-2">{o.nextReview.attendees} attendees{o.nextReview.mom_owner_name ? ` · MoM by ${o.nextReview.mom_owner_name}` : ""}</p>
-              <p className="text-[12.5px] text-ink-3">{plural(o.actions.length, "open action")} carried in</p>
-            </>
-          ) : <p className="text-[13px] text-ink-3">No Weekly S&amp;OP Review on the calendar yet.</p>}
-          <div className="mt-auto flex items-center gap-2 pt-4">
-            <ButtonLink href="/sop/review" size="xs" variant="primary">Open pre-read</ButtonLink>
-            {o.nextReview && <ButtonLink href={`/meetings/${o.nextReview.id}`} size="xs" variant="ghost">Meeting<ArrowRight size={12} /></ButtonLink>}
-          </div>
-        </Card>
       </section>
 
       {/* -------- streams -------- */}

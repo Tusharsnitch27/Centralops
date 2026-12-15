@@ -45,7 +45,6 @@ export async function addCallout(i: { title: string; poc: string; meetingDate: s
     if (!i.title.trim()) throw new Error("Write the call-out");
     await q(`insert into sop_callouts (meeting_date, title, poc, remarks, sort) values ($1,$2,$3,$4,(select coalesce(max(sort),0)+1 from sop_callouts))`,
       [i.meetingDate || null, i.title.trim(), i.poc.trim(), (i.remarks ?? "").trim()]);
-    revalidatePath("/sop/review");
     return ok(undefined, "Call-out added");
   } catch (e) { return fail(e); }
 }
@@ -56,7 +55,6 @@ export async function updateCallout(id: string, patch: { status?: "open" | "done
     if (patch.status) await q(`update sop_callouts set status = $2 where id = $1`, [id, patch.status]);
     if (patch.taskId !== undefined) await q(`update sop_callouts set task_id = $2 where id = $1`, [id, patch.taskId]);
     if (patch.remarks !== undefined) await q(`update sop_callouts set remarks = $2 where id = $1`, [id, patch.remarks.trim()]);
-    revalidatePath("/sop/review");
     return ok();
   } catch (e) { return fail(e); }
 }
