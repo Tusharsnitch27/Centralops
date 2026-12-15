@@ -84,6 +84,8 @@ const SEG = [
   { k: "good" as const, label: "Good", cls: "bg-ink/80" },
   { k: "bad" as const, label: "Bad", cls: "bg-bad" },
   { k: "other" as const, label: "Blocked / not found / putaway", cls: "bg-warn" },
+  { k: "prepack" as const, label: "Pre-packs (pieces)", cls: "bg-accent" },
+  { k: "special" as const, label: "Non-apparel", cls: "bg-[#7c5cbf]" },
 ];
 function WhTile({ name, pts, tone }: { name: string; pts: WhPoint[]; tone: string }) {
   const cur = [...pts].reverse().find((p) => p.util != null);
@@ -122,9 +124,9 @@ function WhTile({ name, pts, tone }: { name: string; pts: WhPoint[]; tone: strin
           ))}
           <span className="flex items-center gap-1.5 text-ink-3"><span className="size-2 rounded-sm bg-muted ring-1 ring-inset ring-line" />Free<b className="ml-auto font-semibold tabular text-ink">{lakh(free)}</b></span>
           <span className="col-span-2 mt-1 flex items-center gap-1.5 border-t border-line pt-1.5 text-ink-2"><b className="font-semibold">Total used</b><b className="ml-auto font-semibold tabular text-ink">{lakh(cur!.inventory ?? 0)}</b><span className="text-ink-4">of {lakh(cur!.capacity)} capacity</span></span>
+          {cur!.spCap != null && <span className="col-span-2 text-[11.5px] text-ink-4">Racks {lakh(cur!.binUsed ?? 0)} of {lakh(cur!.binCap)} · {pc(cur!.binUtil)} — floor {lakh(cur!.spUsed ?? 0)} of {lakh(cur!.spCap)} · {pc(cur!.spUtil)}</span>}
         </div>
       ) : <div className="mt-2 text-[12.5px] text-ink-3"><b className="font-semibold text-ink">{cur?.inventory != null ? lakh(cur.inventory) : "—"}</b> used of <b className="font-semibold text-ink">{cur ? lakh(cur.capacity) : "—"}</b> capacity</div>}
-      {cur && cur.spUsed != null && <AreaMeter p={cur} />}
       {notSellable != null && notSellable > 0 && (
         <div className={cn("mt-2.5 rounded-lg px-2.5 py-1.5 text-[12px]", notSellable >= 0.08 ? "bg-bad-soft text-bad" : "bg-subtle text-ink-2")}>
           <b className="font-semibold">{pc(notSellable)}</b> of used space isn’t sellable (bad + blocked / not found / pending)
@@ -135,33 +137,6 @@ function WhTile({ name, pts, tone }: { name: string; pts: WhPoint[]; tone: strin
 }
 // the Details column stays pinned beside the Warehouse column while months scroll
 const PIN2 = "pin left-[140px] whitespace-nowrap px-4 py-2 shadow-[inset_-1px_0_0_var(--color-line)]";
-/** The pre-pack area (pre-packs as packs + perfumes / shoes / bags / trolleys) against its own capacity, hoverable like the main bar. */
-function AreaMeter({ p }: { p: WhPoint }) {
-  const cap = p.spCap || Math.max(1, p.spUsed ?? 0);
-  const parts = [{ label: "Pre-packs (pieces)", cls: "bg-accent", v: p.prepack ?? 0 }, { label: "Non-apparel (accessories, bags, perfumes, shoes …)", cls: "bg-[#7c5cbf]", v: p.special ?? 0 },
-    ...(p.spCap ? [{ label: "Free", cls: "", v: Math.max(0, p.spCap - (p.spUsed ?? 0)) }] : [])].filter((x) => x.v > 0);
-  return (
-    <div className="mt-3 border-t border-line pt-2.5">
-      <div className="flex items-baseline justify-between text-[12px]">
-        <span className="font-semibold text-ink-2">Floor space (pre-pack area)</span>
-        <span className="text-ink-3"><b className="font-semibold tabular text-ink">{lakh(p.spUsed ?? 0)}</b>{p.spCap ? <> of {lakh(p.spCap)} · <b className={cn("font-semibold tabular", (p.spUtil ?? 0) >= 0.9 ? "text-bad" : (p.spUtil ?? 0) >= 0.8 ? "text-warn" : "text-ok")}>{pc(p.spUtil)}</b></> : <span className="text-ink-4"> · set its capacity in Controls</span>}</span>
-      </div>
-      <div className="mt-1.5 flex h-2 rounded-full bg-muted">
-        {parts.map((x, i, all) => (
-          <span key={x.label} className={cn("group relative h-full cursor-default transition-transform hover:scale-y-[1.6]", x.cls, i === 0 && "rounded-l-full", i === all.length - 1 && "rounded-r-full")} style={{ width: `${Math.min(100, (x.v / cap) * 100)}%` }}>
-            <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[11.5px] font-medium text-white shadow-lg group-hover:block">
-              {x.label} · <b className="tabular">{lakh(x.v)}</b>{p.spCap ? ` · ${pc(x.v / p.spCap)} of floor space` : ""}
-            </span>
-          </span>
-        ))}
-      </div>
-      <div className="mt-1.5 flex flex-wrap gap-x-3 text-[11.5px] text-ink-3">
-        <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-accent" />Pre-packs (pieces) <b className="tabular text-ink">{lakh(p.prepack ?? 0)}</b></span>
-        <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-[#7c5cbf]" />Non-apparel <b className="tabular text-ink">{lakh(p.special ?? 0)}</b></span>
-      </div>
-    </div>
-  );
-}
 function WhTable({ wh, prepack }: { wh: Data["wh"]; prepack: Data["prepack"] }) {
   const blocks: [string, WhPoint[], string][] = [["South (BLR)", wh.South, "#e8f0fe"], ["North (GGN)", wh.North, "#fdf2e3"], ["Total", wh.Total, "#e7f7ed"]];
   const pp = (name: string, m: string) => { const k = name.startsWith("South") ? "South" : name.startsWith("North") ? "North" : null; const v = prepack[m]; if (!v) return null; return k ? v[k] : (v.South ?? 0) + (v.North ?? 0); };
@@ -181,14 +156,20 @@ function WhTable({ wh, prepack }: { wh: Data["wh"]; prepack: Data["prepack"] }) 
           {blocks.map(([name, pts, bg]) => (
             <Fragment key={name}>
               <tr className="border-t border-line">
-                <td rowSpan={3 + (hasSplit ? 3 : 0) + (hasArea ? 5 : hasPP ? 1 : 0)} className="pin left-0 w-[140px] min-w-[140px] px-4 py-2 align-middle text-[13px] font-semibold" style={{ background: bg }}>{name}</td>
-                <td className={cn(PIN2, "text-ink-3")}>Capacity (lakh units)</td>
+                <td rowSpan={3 + (hasSplit ? 3 : 0) + (hasArea ? 4 : hasPP ? 1 : 0)} className="pin left-0 w-[140px] min-w-[140px] px-4 py-2 align-middle text-[13px] font-semibold" style={{ background: bg }}>{name}</td>
+                <td className={cn(PIN2, "text-ink-3")}>{hasArea ? "Capacity, racks + floor (lakh units)" : "Capacity (lakh units)"}</td>
                 {pts.map((p) => <td key={p.period} className="px-4 py-2 text-right tabular">{(p.capacity / 100000).toFixed(2)}</td>)}
               </tr>
               {hasSplit && ([["good", "Good stock"], ["bad", "Bad inventory"], ["other", "Blocked + not found + putaway pending"]] as const).map(([k, label]) => (
                 <tr key={k} className="border-t border-line/60">
                   <td className={cn(PIN2, k === "bad" ? "text-bad" : k === "other" ? "text-warn" : "text-ink-3")}>{label}</td>
                   {pts.map((p) => <td key={p.period} className={cn("px-4 py-2 text-right tabular", k === "good" ? "text-ink-2" : k === "bad" ? "text-bad" : "text-warn")}>{p[k] != null ? (p[k]! / 100000).toFixed(2) : <span className="text-ink-4">—</span>}</td>)}
+                </tr>
+              ))}
+              {hasArea && ([["prepack", "Pre-pack stock (pieces, PP4 = 4)"], ["special", "Non-apparel (shoes, perfumes, bags …)"]] as const).map(([k, label]) => (
+                <tr key={k} className="border-t border-line/60">
+                  <td className={cn(PIN2, "text-ink-3")} title={k === "special" ? "Accessories, bags, belts, caps, perfumes, shoes, socks, sunglasses, trolleys" : undefined}>{label}</td>
+                  {pts.map((p) => <td key={p.period} className="px-4 py-2 text-right tabular text-ink-3">{p[k] != null ? (p[k]! / 100000).toFixed(2) : <span className="text-ink-4">—</span>}</td>)}
                 </tr>
               ))}
               <tr className="border-t border-line/60">
@@ -203,18 +184,13 @@ function WhTable({ wh, prepack }: { wh: Data["wh"]; prepack: Data["prepack"] }) 
                   </td>
                 ))}
               </tr>
-              {hasArea && ([["spCap", "Floor space capacity (lakh units)"], ["prepack", "Pre-pack stock (pieces, PP4 = 4)"], ["special", "Non-apparel (accessories, bags, belts, caps, perfumes, shoes, socks, sunglasses, trolleys)"], ["spUsed", "Floor space used"]] as const).map(([k, label]) => (
-                <tr key={k} className="border-t border-line/60">
-                  <td className={cn(PIN2, k === "spUsed" ? "font-medium text-ink-2" : "text-ink-3")}>{label}</td>
-                  {pts.map((p) => <td key={p.period} className={cn("px-4 py-2 text-right tabular", k === "spUsed" ? "font-semibold" : "text-ink-3")}>{p[k] != null ? (p[k]! / 100000).toFixed(2) : <span className="font-normal text-ink-4">—</span>}</td>)}
+              {hasArea && ([["Racks", "binUsed", "binCap", "binUtil"], ["Floor space", "spUsed", "spCap", "spUtil"]] as const).map(([label, used, cap, util]) => (
+                <tr key={label} className="border-t border-line/60 text-[12px]">
+                  <td className={cn(PIN2, "text-ink-3")}>↳ {label} utilisation %</td>
+                  {pts.map((p) => <td key={p.period} title={p[used] != null && p[cap] ? `${(p[used]! / 100000).toFixed(2)}L of ${(p[cap]! / 100000).toFixed(2)}L` : undefined}
+                    className={cn("whitespace-nowrap px-4 py-2 text-right font-semibold tabular", (p[util] ?? 0) >= 0.9 ? "text-bad" : (p[util] ?? 0) >= 0.8 ? "text-warn" : "text-ink-3")}>{p[util] != null ? `${(p[util]! * 100).toFixed(0)}%` : <span className="font-normal text-ink-4">—</span>}</td>)}
                 </tr>
               ))}
-              {hasArea && (
-                <tr className="border-t border-line/60 bg-subtle/50">
-                  <td className={cn(PIN2, "bg-subtle font-semibold")}>Floor space utilisation %</td>
-                  {pts.map((p) => <td key={p.period} className="px-4 py-2 text-right">{p.spUtil != null ? <span className={cn("rounded-full px-2 py-0.5 text-[12px] font-semibold tabular", p.spUtil >= 0.9 ? "bg-bad-soft text-bad" : p.spUtil >= 0.8 ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent-ink")}>{(p.spUtil * 100).toFixed(2)}%</span> : <span className="text-ink-4">—</span>}</td>)}
-                </tr>
-              )}
               {hasPP && !hasArea && (
                 <tr className="border-t border-line/60">
                   <td className={cn(PIN2, "text-ink-3")}>Pre-pack stock (separate area, units)</td>
@@ -262,11 +238,11 @@ export function MonthlyReviewView({ d, daily = [] }: { d: Data; daily?: DailyVie
           <summary className="cursor-pointer select-none font-medium text-ink-2">How stock is counted</summary>
           <div className="mt-2 space-y-1">
           <p><b className="font-semibold text-ink">Stock</b> = <span className="font-mono text-[11.5px] text-ink-2">INVENTORY + Inventory Blocked + Not Found + Bad Inventory + Putaway Pending</span> <span className="text-ink-4">(Putback Pending and Pending Inventory Assessment not counted)</span></p>
-          <p><b className="font-semibold text-ink">Bin space utilisation</b> = stock of warehouse categories ÷ bin space (warehouse) capacity · <b className="font-semibold text-ink">Floor space utilisation</b> = (pre-pack stock in pieces — PP4 = 4 — + non-apparel stock) ÷ floor space capacity</p>
+          <p><b className="font-semibold text-ink">Utilisation</b> = all stock — racks + floor area, pre-packs in pieces (PP4 = 4) — ÷ (rack capacity + floor space capacity) · <b className="font-semibold text-ink">Racks</b> = stock of warehouse categories ÷ rack capacity · <b className="font-semibold text-ink">Floor space utilisation</b> = (pre-pack stock in pieces — PP4 = 4 — + non-apparel stock) ÷ floor space capacity</p>
           <p><b className="font-semibold text-ink">Inventory flow</b> · opening = stock on the last day before the month, closing = stock on the last day in it (both areas) · inward = category putaway + return putaway · outward = B2C + B2B marketplace + store dispatch · capacity = bin space + floor space, each also on its own line</p>
           </div>
         </details>
-        <Collapsible id="sop:wh" icon={<Warehouse size={15} />} title="Warehouse utilisation" sub="South (BLR) · North (GGN) · space used = good + bad + blocked + not found + putaway pending, vs capacity, by month"
+        <Collapsible id="sop:wh" icon={<Warehouse size={15} />} title="Warehouse utilisation" sub="South (BLR) · North (GGN) · all stock incl. pre-packs (pieces) and non-apparel, vs racks + floor capacity, by month"
           summary={<>
             {whTotal && <span className="flex items-center gap-1.5 text-ink-3">Total <span className="font-semibold text-ink tabular">{pc(whTotal.util)}</span><span className="text-ink-4">· {mon(whTotal.period)}</span></span>}
             <Flags items={d.whInsights} />
@@ -381,7 +357,7 @@ function FlowTable({ rows, current, wh }: { rows: FlowCalc[]; current: string; w
     const pts = wh[w], i = pts.findIndex((x) => x.period === p), at = pts[i], prev = i > 0 ? pts[i - 1] : undefined;
     if (!at || (at.spUsed == null && at.spCap == null)) return null;
     return {
-      bin: { label: "Bin space", note: "warehouse categories", cap: at.capacity || null, open: prev?.inventory ?? null, close: at.inventory },
+      bin: { label: "Bin space", note: "warehouse categories", cap: at.binCap || null, open: prev?.binUsed ?? null, close: at.binUsed },
       floor: { label: "Floor space", note: "pre-packs (pieces) + non-apparel", cap: at.spCap, open: prev?.spUsed ?? null, close: at.spUsed },
     };
   };

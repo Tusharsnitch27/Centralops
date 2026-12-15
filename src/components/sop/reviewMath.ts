@@ -49,24 +49,27 @@ export function tableRows(v: ViewDef, raw: RawRow[]): Row[] {
 }
 
 /* ---------- warehouse utilisation ---------- */
+/** inventory / capacity / util = all stock (racks + floor area, pre-packs in pieces) against both capacities — the warehouse-team count, as the
+ *  inventory flow uses it (15 Dec 2026). binUsed / binCap / binUtil = the racks alone; spUsed / spCap / spUtil = the floor area alone. */
 export interface WhPoint { period: string; capacity: number; inventory: number | null; util: number | null; good: number | null; bad: number | null; other: number | null;
+  binCap: number; binUsed: number | null; binUtil: number | null;
   spCap: number | null; special: number | null; prepack: number | null; spUsed: number | null; spUtil: number | null }
 export function whSeries(caps: WhCap[]) {
   const months = [...new Set(caps.map((c) => c.period))].sort();
   const n = (v: number | null | undefined) => (v == null ? null : Number(v));
+  const add = (a: number | null, b: number | null) => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
+  const point = (p: string, binCap: number, binUsed: number | null, spCap: number | null, special: number | null, prepack: number | null, good: number | null, bad: number | null, other: number | null): WhPoint => {
+    const spUsed = add(special, prepack), capacity = binCap + (spCap ?? 0), inventory = binUsed == null ? null : binUsed + (spUsed ?? 0);
+    return { period: p, capacity, inventory, util: inventory != null && capacity ? inventory / capacity : null, good, bad, other,
+      binCap, binUsed, binUtil: binUsed != null && binCap ? binUsed / binCap : null, spCap, special, prepack, spUsed, spUtil: spUsed != null && spCap ? spUsed / spCap : null };
+  };
   const pick = (wh: "South" | "North"): WhPoint[] => months.map((p) => {
     const c = caps.find((x) => x.period === p && x.warehouse === wh);
-    const inv = n(c?.inventory), spCap = n(c?.special_capacity), special = n(c?.special), prepack = n(c?.prepack_pcs);
-    const spUsed = special == null && prepack == null ? null : (special ?? 0) + (prepack ?? 0);
-    return { period: p, capacity: Number(c?.capacity ?? 0), inventory: inv, util: inv != null && c?.capacity ? inv / Number(c.capacity) : null, good: n(c?.good), bad: n(c?.bad), other: n(c?.other),
-      spCap, special, prepack, spUsed, spUtil: spUsed != null && spCap ? spUsed / spCap : null };
+    return point(p, Number(c?.capacity ?? 0), n(c?.inventory), n(c?.special_capacity), n(c?.special), n(c?.prepack_pcs), n(c?.good), n(c?.bad), n(c?.other));
   });
   const S = pick("South"), N = pick("North");
-  const add = (a: number | null, b: number | null) => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
-  const T: WhPoint[] = months.map((p, i) => { const inv = add(S[i].inventory, N[i].inventory); const cap = S[i].capacity + N[i].capacity;
-    const spCap = add(S[i].spCap, N[i].spCap), spUsed = add(S[i].spUsed, N[i].spUsed);
-    return { period: p, capacity: cap, inventory: inv, util: inv != null && cap ? inv / cap : null, good: add(S[i].good, N[i].good), bad: add(S[i].bad, N[i].bad), other: add(S[i].other, N[i].other),
-      spCap, special: add(S[i].special, N[i].special), prepack: add(S[i].prepack, N[i].prepack), spUsed, spUtil: spUsed != null && spCap ? spUsed / spCap : null }; });
+  const T: WhPoint[] = months.map((p, i) => point(p, S[i].binCap + N[i].binCap, add(S[i].binUsed, N[i].binUsed), add(S[i].spCap, N[i].spCap), add(S[i].special, N[i].special),
+    add(S[i].prepack, N[i].prepack), add(S[i].good, N[i].good), add(S[i].bad, N[i].bad), add(S[i].other, N[i].other)));
   return { months, South: S, North: N, Total: T };
 }
 /** Latest month with inventory for a WH. */

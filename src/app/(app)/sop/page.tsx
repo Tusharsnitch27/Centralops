@@ -35,9 +35,7 @@ export default async function SopSummary({ searchParams }: { searchParams: Promi
   const outDaily = b.daily.views.filter((v) => v.flow === "Outwards" && v.metric !== "orders").reduce((a, v) => ({ off: a.off + v.total.up + v.total.down, n: a.n + v.total.judged }), { off: 0, n: 0 });
   const wh = (w: "South" | "North") => d.wh[w].filter((p) => p.util != null && per.sel.months.includes(p.period)).at(-1) ?? d.wh[w].filter((p) => p.util != null).at(-1);
   const s = wh("South"), n = wh("North");
-  // all stock (main + floor area, pre-packs in pieces) against both capacities — as the monthly inventory flow counts it
-  const all = (p?: (typeof s)) => (p && p.inventory != null ? (p.inventory + (p.spUsed ?? 0)) / (p.capacity + (p.spCap ?? 0)) : null);
-  const su = all(s), nu = all(n);
+  const su = s?.util ?? null, nu = n?.util ?? null; // all stock, racks + floor (whSeries)
   return (
     <div>
       <PeriodPicker base="/sop" grain={per.grain} options={per.options} selected={per.sel.key} partial={per.partial} />
