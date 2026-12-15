@@ -31,10 +31,10 @@ const MAIN = [
   { key: "inputs", href: "/sop/inputs", label: "Inputs" },
   { key: "capacity", href: "/sop/capacity", label: "Capacity" },
   { key: "review", href: "/sop/review", label: "Review meeting" },
-  { key: "cost", href: "/sop/cost", label: "Processing cost" },
-  { key: "productivity", href: "/sop/productivity", label: "Productivity" },
-  { key: "sla", href: "/sop/sla", label: "Service levels" },
-  { key: "controls", href: "/sop/controls", label: "Controls" },
+  { key: "cost", href: "/sop/cost", label: "Processing cost", wip: true },
+  { key: "productivity", href: "/sop/productivity", label: "Productivity", wip: true },
+  { key: "sla", href: "/sop/sla", label: "Service levels", wip: true },
+  { key: "controls", href: "/sop/controls", label: "Controls", wip: true },
 ];
 const INPUT_TABS = [
   { key: "inputs", href: "/sop/inputs", label: "Submit & track" },
@@ -52,8 +52,9 @@ export function SopNav({ counts, overview = true }: { counts?: { inputs?: number
   return (
     <div className="mb-6 space-y-3">
       <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-        <Tabs className="min-w-max" active={inInputs ? "inputs" : active} items={MAIN.map((m) => ({ ...m, count: count(m.key) || undefined }))} />
+        <Tabs className="min-w-max" active={inInputs ? "inputs" : active} items={MAIN.map((m) => ({ ...m, label: m.wip ? <>{m.label}<span className="rounded bg-warn-soft px-1 text-[10px] font-semibold text-warn">In progress</span></> : m.label, count: count(m.key) || undefined }))} />
       </div>
+      {MAIN.find((m) => m.key === active)?.wip && <p className="rounded-lg bg-warn-soft px-3 py-2 text-[12.5px] text-warn">In progress: this module is still being built, so its numbers are not final.</p>}
       {inInputs && (
         <div className="seg">
           {INPUT_TABS.map((t) => <Link key={t.key} href={t.href} data-on={active === t.key} className="seg-item">{t.label}</Link>)}

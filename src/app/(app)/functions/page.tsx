@@ -55,34 +55,31 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   const w = view.window, span = mode === "day" ? `${fmtDate(view.from)} – ${fmtDate(view.to)}` : "financial year to date";
   const sumF = (f: (r: Simple) => number | null) => (simple.some((r) => f(r) != null) ? simple.reduce((a, r) => a + (f(r) ?? 0), 0) : null);
   const heads3 = { plan: sumF((r) => r.planHeads), needed: sumF((r) => r.neededHeads), actual: sumF((r) => r.actualHeads), excess: sumF((r) => r.excessHeads), idle: sumF((r) => r.idleCost) };
-  const basisFoot = (b: Basis | null) => (b === "booked" ? "booked payroll" : b === "calculated" ? "salary calculation*" : b === "mixed" ? "booked + salary calculation*" : "no cost");
 
   return (
     <div className="animate-fade-in">
       <FunctionsHeader active="overview" q={dq} title="Cost Control"
         subtitle={mode === "day" ? `${fmtDate(view.from)} to ${fmtDate(view.to)}` : `Financial year to ${fmtDate(view.to)}`} />
 
-      {/* 1 · headline figures, each on the same basis as the table it names in "Reconciles to" */}
-      <div className="mb-1.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Tile label="Manpower cost" value={inr(w.total.cost)} foot={`${w.total.days} of ${w.total.of} days covered · ${basisFoot(w.total.basis)}`} tone={partial(w.total) ? "warn" : undefined}
-          hint="WH payroll sheet where booked, else salary calculation. Covered days only (attendance and the items feed both in)." />
-        <Tile label="Cost per item handled" value={rs(w.total.perTxn)} foot={`${span} · ${n0(w.total.txn)} items`}
+      {/* 1 · three numbers: what it cost, what was idle, what a unit costs */}
+      <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Tile label="Manpower cost" value={inr(w.total.cost)} foot={`${span} · ${w.total.days} of ${w.total.of} days covered`} tone={partial(w.total) ? "warn" : undefined}
+          hint="WH payroll sheet where booked, else salary calculation. Days with attendance and the items feed." />
+        <Tile label="Idle cost" value={inr(heads3.idle)} foot={`${hc(heads3.excess)} heads a day more than the volume needed`} tone={(heads3.idle ?? 0) > 0 ? "bad" : undefined}
+          hint="Heads present beyond what the day's actual volume needed, × ₹ per head-day. The seven functions." />
+        <Tile label="Cost per item handled" value={rs(w.total.perTxn)} foot={`${n0(w.total.txn)} items handled`}
           hint="Manpower cost ÷ items handled (put away, dispatched, moved in audits), same covered days." />
-        <Tile label="Plan / needed / actual heads" value={`${hc(heads3.plan)} / ${hc(heads3.needed)} / ${hc(heads3.actual)}`}
-          foot={`a day · ${hc(heads3.excess)} excess heads · ${inr(heads3.idle)} idle cost`}
-          hint="Plan heads: from the projection. Needed heads: from actual volume. Actual: present. The seven functions, support not included." />
       </div>
-      <p className="mb-3 text-[11.5px] text-ink-4">
-        Reconciles to: cost and cost per item → the Warehouse total row in <a href="#by-function" className="underline hover:text-ink-2">By function · detail</a>;
-        heads, excess and idle cost → the Functions total row in <a href="#plan-needed" className="underline hover:text-ink-2">Plan vs needed vs actual</a> (days with every column known).
-      </p>
 
-      {/* 2 · exceptions and actions */}
+      {/* 2 · the one table: cost per function and where it was idle */}
+      <div className="mb-3"><SimpleTable rows={simple} q={q} /></div>
+
+      {/* 3 · where to act */}
       {levers.length > 0 && (
         <div className="mb-3">
-          <Section open title="Where to save" sub="Last full month · idle cost uses the same pooled excess heads as the tables">
+          <Section open title="Where to save" sub="Last full month, biggest first">
             <table className="w-full text-[12.5px]">
-              <thead><tr className="border-b border-line text-left text-ink-3"><th className="px-4 py-2 font-medium">Lever</th><th className="px-4 py-2 text-right font-medium">₹ a month</th><th className="px-4 py-2 font-medium">Source</th></tr></thead>
+              <thead><tr className="border-b border-line text-left text-ink-3"><th className="px-4 py-2 font-medium">Lever</th><th className="px-4 py-2 text-right font-medium">₹ a month</th><th className="px-4 py-2 font-medium">Function</th></tr></thead>
               <tbody>{levers.map((l) => (
                 <tr key={l.label} className="border-b border-line last:border-0">
                   <td className="px-4 py-2">{l.label}</td>
@@ -94,22 +91,17 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
         </div>
       )}
 
-      {/* 3 · the period table */}
-      <div className="mb-3">
+      {/* 4 · detail, collapsed */}
+      <div className="space-y-3">
         {dodData ? (
-          <Section open title="Day on day" sub="Amber: up to 15 % over needed heads (actual volume at the norm). Red: more.">
+          <Section title="Day on day" sub="Per function, each day. Amber: up to 15 % over needed. Red: more.">
             <DayOnDay d={dodData} q={dq} mode={dod} plan={plan} />
           </Section>
         ) : <MonthTable d={view} />}
-      </div>
-
-      {/* 4 · detail, collapsed but findable */}
-      <div className="space-y-3">
-        <div id="plan-needed"><SimpleTable rows={simple} q={q} /></div>
-        <div id="by-function"><FunctionTable d={view} q={q} /></div>
         <Section title="Trend" sub="Items handled, heads and ₹ per item">
           <div className="px-4 py-3"><OverviewTrend data={trend} /></div>
         </Section>
+        <div id="by-function"><FunctionTable d={view} q={q} /></div>
         <Section title="How these are counted">
           <Definitions />
         </Section>
@@ -118,11 +110,11 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   );
 }
 
-function Tile({ label, value, foot, hint, tone }: { label: string; value: string; foot: string; hint: string; tone?: "warn" }) {
+function Tile({ label, value, foot, hint, tone }: { label: string; value: string; foot: string; hint: string; tone?: "warn" | "bad" }) {
   return (
     <div className="card flex min-w-0 flex-col gap-2.5 p-4" title={hint}>
       <div className="truncate text-[12px] font-medium text-ink-3">{label}</div>
-      <div className="text-[24px] font-semibold leading-none tracking-[-0.02em] tabular text-ink">{value}</div>
+      <div className={cn("text-[24px] font-semibold leading-none tracking-[-0.02em] tabular", tone === "bad" ? "text-bad" : "text-ink")}>{value}</div>
       <div className={cn("truncate text-[11.5px]", tone === "warn" ? "font-medium text-warn" : "text-ink-4")}>{foot}</div>
     </div>
   );
@@ -131,46 +123,52 @@ function Tile({ label, value, foot, hint, tone }: { label: string; value: string
 const Cov = ({ a }: { a: Agg }) => <span className={cn("tabular", a.days < a.of ? "text-warn" : "text-ink-3")}>{a.days < a.of ? `${a.days} / ${a.of} days` : "full"}</span>;
 
 type Simple = ReturnType<typeof simpleRow> & { fn: FnKey };
-/** The simple view: one row per function — projected vs actual volume, plan / needed / actual heads, excess heads and their idle cost, ₹ per unit. */
+/** The one table: per function, what it cost, heads it needed for the volume that came against heads present, and the idle cost — biggest idle first. */
 function SimpleTable({ rows, q }: { rows: Simple[]; q: Parameters<typeof fnHref>[1] }) {
-  const t = rows.reduce((a, r) => ({ idle: a.idle + (r.idleCost ?? 0), cost: a.cost + (r.cost ?? 0), vol: a.vol + (r.actual ?? 0) }), { idle: 0, cost: 0, vol: 0 });
+  const sorted = [...rows].sort((a, b) => (b.idleCost ?? -1) - (a.idleCost ?? -1));
   const tot = (f: (r: Simple) => number | null) => rows.reduce((a, r) => a + (f(r) ?? 0), 0);
+  const cost = tot((r) => r.cost), vol = tot((r) => r.actual), idle = tot((r) => r.idleCost);
+  const share = (r: Simple) => (r.idleCost != null && r.cost ? r.idleCost / r.cost : null);
   return (
-    <Section title="Plan vs needed vs actual · detail" sub="Per function, same days for every column">
+    <Section open title="By function" sub="Heads a day · cost and idle cost over the days counted · biggest idle cost first">
       <div className="overflow-x-auto">
-        <table className="table-base min-w-[960px]">
-          <thead><tr><th>Function</th><th className="text-right">Projected volume</th><th className="text-right">Actual volume</th>
-            <th className="text-right" title="Heads from the projection: projected volume ÷ units per head + minimum crew">Plan heads</th><th className="text-right" title="Heads from actual volume: actual volume ÷ units per head + minimum crew">Needed heads</th>
-            <th className="text-right">Actual heads</th><th className="text-right" title="Actual − needed, pooled per department and site-day, never below 0">Excess heads</th><th className="text-right" title="Excess heads × ₹ per head-day">Idle cost</th>
-            <th className="text-right">₹ per unit</th><th className="text-right">Days</th></tr></thead>
+        <table className="table-base min-w-[860px]">
+          <thead><tr><th>Function</th>
+            <th className="text-right" title="Heads the projection asked for: projected volume ÷ units per head + minimum crew">Plan heads</th>
+            <th className="text-right" title="Heads the volume that came needed: actual volume ÷ units per head + minimum crew">Needed heads</th>
+            <th className="text-right">Actual heads</th>
+            <th className="text-right">Manpower cost</th>
+            <th className="text-right" title="Actual heads beyond needed × ₹ per head-day">Idle cost</th>
+            <th className="text-right">Idle share</th>
+            <th className="text-right">₹ per unit</th></tr></thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.fn}>
-                <td><Link href={fnHref(r.fn, q)} className="font-medium text-ink hover:text-accent-ink">{FN_LABEL(r.fn)}</Link><span className="block text-[11px] text-ink-4">{OVERVIEW_FN[r.fn].txn.unit}</span></td>
-                <td className="text-right tabular">{n0(r.projected)}</td>
-                <td className={cn("text-right tabular", r.actual != null && r.projected != null && r.actual < r.projected && "text-warn")}>{n0(r.actual)}</td>
-                <td className="text-right tabular">{hc(r.planHeads)}</td>
-                <td className="text-right tabular">{hc(r.neededHeads)}</td>
-                <td className="text-right tabular">{hc(r.actualHeads)}</td>
-                <td className={cn("text-right tabular", (r.excessHeads ?? 0) >= 1 && "text-bad")}>{hc(r.excessHeads)}</td>
-                <td className="text-right tabular">{inr(r.idleCost)}</td>
-                <td className="text-right tabular">{rs(r.perUnit)}</td>
-                <td className="text-right tabular text-ink-3">{r.days}</td>
-              </tr>
-            ))}
+            {sorted.map((r) => {
+              const sh = share(r);
+              return (
+                <tr key={r.fn}>
+                  <td><Link href={fnHref(r.fn, q)} className="group inline-flex items-center gap-1 font-medium text-ink hover:text-accent-ink">{FN_LABEL(r.fn)}<ChevronRight size={13} className="text-ink-4 group-hover:text-accent-ink" /></Link></td>
+                  <td className="text-right tabular text-ink-3">{hc(r.planHeads)}</td>
+                  <td className="text-right tabular">{hc(r.neededHeads)}</td>
+                  <td className={cn("text-right tabular", r.actualHeads != null && r.neededHeads != null && r.actualHeads > r.neededHeads && "font-medium text-bad")}>{hc(r.actualHeads)}</td>
+                  <td className="text-right tabular">{inr(r.cost)}</td>
+                  <td className={cn("text-right tabular", (r.idleCost ?? 0) > 0 && "font-medium text-bad")}>{inr(r.idleCost)}</td>
+                  <td className="text-right tabular text-ink-3">{sh == null ? "—" : `${Math.round(100 * sh)} %`}</td>
+                  <td className="text-right tabular">{rs(r.perUnit)}</td>
+                </tr>
+              );
+            })}
             <tr className="font-medium">
-              <td>Functions total<span className="block text-[11px] font-normal text-ink-4">heads a day add up; support not included</span></td>
-              <td className="text-right tabular">{n0(tot((r) => r.projected))}</td><td className="text-right tabular">{n0(t.vol)}</td>
-              <td className="text-right tabular">{hc(tot((r) => r.planHeads))}</td><td className="text-right tabular">{hc(tot((r) => r.neededHeads))}</td>
-              <td className="text-right tabular">{hc(tot((r) => r.actualHeads))}</td><td className="text-right tabular">{hc(tot((r) => r.excessHeads))}</td>
-              <td className="text-right tabular">{inr(t.idle)}</td><td className="text-right tabular">{rs(t.vol ? t.cost / t.vol : null)}</td><td />
+              <td>Total</td>
+              <td className="text-right tabular text-ink-3">{hc(tot((r) => r.planHeads))}</td><td className="text-right tabular">{hc(tot((r) => r.neededHeads))}</td>
+              <td className="text-right tabular">{hc(tot((r) => r.actualHeads))}</td><td className="text-right tabular">{inr(cost)}</td>
+              <td className="text-right tabular text-bad">{inr(idle)}</td><td className="text-right tabular text-ink-3">{cost ? `${Math.round((100 * idle) / cost)} %` : "—"}</td>
+              <td className="text-right tabular">{rs(vol ? cost / vol : null)}</td>
             </tr>
           </tbody>
         </table>
       </div>
       <p className="border-t border-line px-4 py-2.5 text-[12px] text-ink-3">
-        Plan heads = projected volume ÷ units per head + minimum crew · Needed heads = actual volume ÷ units per head + minimum crew · Excess heads = actual − needed, pooled per department and site-day, never below 0 ·
-        Idle cost = excess heads × ₹ per head-day (month&apos;s payroll ÷ head-days present) · ₹ per unit = manpower cost ÷ actual volume. Heads are averages a day (one decimal); volume and ₹ are totals over the days counted.
+        Plan heads come from the projection; needed heads from the volume that actually came. Idle cost is heads present beyond needed, × ₹ per head-day. Support teams are not included. Open a function to see why.
       </p>
     </Section>
   );
@@ -225,7 +223,7 @@ function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>
 /** Month on month, warehouse total: the month-to-date month and partial coverage marked; ratios from summed figures over covered days. */
 function MonthTable({ d }: { d: OverviewData }) {
   return (
-    <Section open title="Month on month" sub="Warehouse total, covered days">
+    <Section title="Month on month" sub="Warehouse total, covered days">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[760px]">
           <thead><tr><th>Month</th><th className="text-right">Heads a day</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th><th className="text-right">Manpower cost</th>

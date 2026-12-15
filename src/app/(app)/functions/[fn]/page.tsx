@@ -70,15 +70,15 @@ export default async function FunctionPage({ params, searchParams }: { params: P
         {view.summary.length > 0 && (
           <div className="mt-3 space-y-1 border-t border-line pt-3 text-[13px] text-ink-2">{view.summary.map((s) => <p key={s}>{s}</p>)}</div>
         )}
-        <CostPointers fn={fn} p={view.pointers} prepack={view.prepack} />
       </div>
 
       <div className="space-y-3">
-        <Section title="Where the extra cost comes from"
+        <Section open title="Where the extra cost comes from" sub="Actual cost against cost at needed heads, by cause"
           summary={<GapNet parts={view.manpowerGap} />}>
           <GapTable title="Manpower" parts={view.manpowerGap} />
           {view.logisticsGap && <GapTable title="Freight" parts={view.logisticsGap} />}
         </Section>
+        <Section title="SLA and team size" sub="What the SLA costs and what a smaller team would miss"><div className="px-4 pb-3"><CostPointers fn={fn} p={view.pointers} prepack={view.prepack} /></div></Section>
         {(view.explain.notes.length > 0 || view.explain.adhoc.length > 0 || view.explain.sharedTeam) && <Explain e={view.explain} />}
         {cats && <Categories c={cats} fn={fn} />}
         {otypes && <OrderTypes items={otypes} points={view.points} />}
@@ -109,7 +109,7 @@ function Scenario({ s }: { s: NonNullable<Awaited<ReturnType<typeof functionView
 /** Events, ad-hoc work outside BAU and the shared-team pattern: what the gap's "output per head" part is made of, where it is known. */
 function Explain({ e }: { e: Awaited<ReturnType<typeof functionView>>["explain"] }) {
   return (
-    <Section open title="What explains the gap" sub="From the justification workbook">
+    <Section title="What explains the gap" sub="From the justification workbook">
       {(e.notes.length > 0 || e.sharedTeam) && (
         <ul className="list-disc space-y-1 py-3 pl-9 pr-4 text-[12.5px] text-ink-2">
           {e.notes.map((x) => <li key={x.site + x.month + x.note}><span className="text-ink-4">{x.site} · {fmtMonth(x.month)}: </span>{x.note}</li>)}
@@ -167,7 +167,7 @@ function Categories({ c, fn }: { c: CategoryView; fn: FnKey }) {
   const head = (first: string) => <thead><tr><th>{first}</th>{c.months.map((m) => <th key={m} className="text-right">{fmtMonth(m)}</th>)}</tr></thead>;
   const ltStart = c.units.findIndex((u) => u.longTail);
   return (
-    <Section open title="By category">
+    <Section title="By category">
       <table className="table-base">
         {head("Category · % of units")}
         <tbody>
@@ -223,7 +223,7 @@ function OrderTypes({ items, points }: { items: Record<string, Record<string, nu
   for (const m of months) for (const [g, v] of Object.entries(items[m])) win[g] = (win[g] ?? 0) + v;
   const rows = splitByShare(win, heads.length ? heads.reduce((a, p) => a + p.actualHeads!, 0) / heads.length : null, costs.length ? costs.reduce((a, p) => a + p.actualCost!, 0) : null);
   return (
-    <Section open title="By order type">
+    <Section title="By order type">
       <table className="table-base">
         <thead><tr><th>Order type</th><th className="text-right">Items · {fmtMonth(last)}</th><th className="text-right">Items · window</th><th className="text-right">Share</th>
           <th className="text-right">Heads</th><th className="text-right">₹</th><th className="text-right">₹ per item</th></tr></thead>
@@ -263,8 +263,7 @@ function CostPointers({ fn, p, prepack }: { fn: FnKey; p: Pointers; prepack: str
   const rs = (x: number | null) => (x == null ? "—" : `₹${x.toFixed(2)}`);
   const cur = p.byTat.find((t) => t.current)?.rupees ?? null;
   return (
-    <div className="mt-3 border-t border-line pt-3 text-[13px] text-ink-2">
-      <div className="mb-1.5 text-[10.5px] font-medium uppercase tracking-wide text-ink-4">Where cost can come down</div>
+    <div className="pt-3 text-[13px] text-ink-2">
       <ul className="list-disc space-y-1 pl-5">
         <li><span className="font-medium">SLA</span> ({SLA_RULE[fn]}): {p.sla.pct == null ? (fn === "b2b_marketplace" ? "not measured" : "no data for this period") : `${p.sla.pct.toFixed(1)} % on time, ${n0(p.sla.missed)} of ${n0(p.sla.judged)} units missed it`}.</li>
         {WHY[fn] && <li>{WHY[fn]!(p)}</li>}

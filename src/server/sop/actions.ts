@@ -111,13 +111,15 @@ export async function submitProjections(input: { streamId: string; period: strin
           continue;
         }
         const eff = cur.revised_projection ?? cur.projection;
-        if (v === eff) continue;
-        if (started && cur.projection != null) {
+        // an admin's change becomes the baseline (no revision kept); re-submitting the same numbers promotes an old revision
+        const admin = u.role === "admin";
+        if (admin ? v === cur.projection && cur.revised_projection == null : v === eff) continue;
+        if (started && cur.projection != null && !admin) {
           // month already running: keep the locked projection as baseline, record the change as a revision
           await x.q(`update sop_values set revised_projection = $2, updated_by = $3, updated_at = now() where id = $1`, [cur.id, v === cur.projection ? null : v, u.id]);
           revised++;
         } else {
-          await x.q(`update sop_values set projection = $2, updated_by = $3, updated_at = now() where id = $1`, [cur.id, v, u.id]);
+          await x.q(`update sop_values set projection = $2, revised_projection = null, updated_by = $3, updated_at = now() where id = $1`, [cur.id, v, u.id]);
         }
         changed++;
       }

@@ -172,9 +172,9 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   if (fn === "b2b_retail" && (lastOrder == null || lastOrder < to)) grey.push(lastOrder == null ? "No store orders are loaded yet, so received is blank." : `Store orders are loaded only to ${fmtDate(lastOrder, { year: true })}, so received is blank after it.`);
   if (fallback) grey.push(`On ${fallback} site-days the WAM feed has no inward, so received is the PO quantity received, dated by the PO's last update, and issues are unknown.`);
   const noProj = months.flatMap((m) => sites.filter((s) => !rows.some((r) => r.site === s && mk(r.day) === mk(m) && r.projected != null)).map((s) => `${s}|${mk(m)}`));
-  if (noProj.length) grey.push(`No daily projection is loaded for ${spans(noProj, sites)}, so ideal heads are blank there.`);
+  if (noProj.length) grey.push(`No daily projection is loaded for ${spans(noProj, sites)}, so needed heads are blank there.`);
   const noNorm = months.flatMap((m) => sites.filter((s) => !n.uph[`${s}|${mk(m)}`]).map((s) => `${s}|${mk(m)}`)).filter((x) => !noProj.includes(x)); // one line per blank
-  if (noNorm.length) grey.push(`There is no productivity norm for ${spans(noNorm, sites)}, so ideal heads are blank there.`);
+  if (noNorm.length) grey.push(`There is no productivity norm for ${spans(noNorm, sites)}, so needed heads are blank there.`);
   if (mode === "day") { const d = new Set(win.filter((r) => r.presentHeads == null).map((r) => r.day)).size; if (d) grey.push(`Attendance is missing on ${d} of the ${new Set(win.map((r) => r.day)).size} days, so actual heads and cost are blank on those days.`); }
   else {
     const m = points.filter((p) => p.actualCost == null).flatMap((p) => sites.map((s) => `${s}|${p.key}`)); if (m.length) grey.push(`There are no actual heads for ${spans(m, sites)}, so cost and ₹ per unit are blank there.`);
@@ -191,9 +191,9 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   if (n.legacy.length) grey.push(`Salary is the legacy ₹${n0(LEGACY_SALARY)} per head where neither a sheet salary nor a salary master rate exists (${spans(n.legacy, sites)}).`);
   if (mode === "month" && months.some((m) => mk(m) === "2026-04")) grey.push("April's first 24 days of attendance come from the site attendance workbooks, which count more heads than the attendance app used from 25 April.");
   { const withCrew = sites.filter((s) => n.crew[s]), without = sites.filter((s) => n.crew[s] == null);
-    if (withCrew.length) grey.push(`Ideal heads include a minimum crew no productivity norm sizes (supervisors, DEO, ERP): ${withCrew.map((s) => `${s} ${n.crew[s]!.toFixed(1)} on roll`).join(", ")}, from the site's department-wise IPP sheet; it comes out of output per head, not the plan.`);
+    if (withCrew.length) grey.push(`Needed heads include a minimum crew no productivity norm sizes (supervisors, DEO, ERP): ${withCrew.map((s) => `${s} ${n.crew[s]!.toFixed(1)} on roll`).join(", ")}, from the site's department-wise IPP sheet; it comes out of output per head, not the plan.`);
     if (without.length) grey.push(`No minimum crew is assumed for ${without.join(" and ")}: the site has no department-wise crew sheet yet, so supervisors and DEOs sit in output per head.`); }
-  grey.push("Ideal is what the units processed needed at the norm; plan is what the projection asked for. Both cost head-days present at the site-month rate, as actual, so they compare. Heads on roll carry an assumed 10 % absenteeism allowance (not measured), which costs nothing. Attrition is not modelled.");
+  grey.push("Needed is what the units processed needed at the norm; plan is what the projection asked for. Both cost head-days present at the site-month rate, as actual, so they compare. Heads on roll carry an assumed 10 % absenteeism allowance (not measured), which costs nothing. Attrition is not modelled.");
   if (fn !== "inwards") grey.push("Work held up by issues is not recorded for this function.");
   if (left.length || dropped.length) grey.push(`The manpower gap leaves out ${[left.length ? spans(left, sites) : "", dropped.length ? (mode === "day" ? `${dropped.length} days` : spans(dropped.flatMap((k) => sites.map((s) => `${s}|${k}`)), sites)) : ""].filter(Boolean).join(" and ")}, which lack a norm, a projection, attendance or processed volume.`);
   if (fn === "b2c_shopify") {
@@ -261,7 +261,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
         : `${n0(cz.crossUnits)} units sent to stores in the other warehouse's zone cost ₹${n0(Math.abs(cz.rupees))} ${cz.rupees >= 0 ? "more" : "less"} than the home lanes` },
       { cause: "dearer_wh", rupees: cz.eastWest.rupees, note: cz.crossUnits == null ? "no LR file for these months" : cz.eastWest.rupees == null ? "no month has both warehouses' lanes to compare"
         : `${n0(cz.eastWest.units)} units to East / West stores went from the warehouse whose lane cost more that month` },
-      { cause: "other", rupees: null, note: "there is no ideal retail freight to set the rest against" },
+      { cause: "other", rupees: null, note: "there is no needed retail freight to set the rest against" },
     ];
     const out = reNeed.filter((p, i) => p.planCost == null || asIs[i]!.planCost == null).map((p) => p.key);
     if (!paired.length) grey.push("The rulebook scenario is blank: no period here has store orders with a norm and salary.");
@@ -269,7 +269,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
     if (cz.unpriced.length) grey.push(`Cross-zone freight leaves out ${cz.unpriced.join(", ")}, which have no rate in the LR file.`);
     if (cz.unmappedUnits) grey.push(`${n0(cz.unmappedUnits)} units went to stores with no zone (no spine match and no override); they are left out of the freight gap.`);
     if (cz.eastWest.unpriced.length) grey.push(`East / West freight leaves out ${cz.eastWest.unpriced.join(", ")}, where only one warehouse shipped that month.`);
-    grey.push("East / West stores have no home warehouse: the ideal is whichever warehouse's lane cost less per unit that month. Warehouse transfers, HQ and marketplace loads are left out.");
+    grey.push("East / West stores have no home warehouse: the expected one is whichever warehouse's lane cost less per unit that month. Warehouse transfers, HQ and marketplace loads are left out.");
     if (freightMissing) grey.push(`The rulebook scenario's freight part and total are blank: there is no cross-zone freight for ${freightMissing}.`);
     const unjudged = orders.filter((o) => o.sla == null && o.day >= from && o.day <= to).reduce((a, o) => a + o.qty, 0);
     if (unjudged) grey.push(`${n0(unjudged)} store-order units have no rulebook placement flag, so the rulebook scenario leaves them on their day and "Ordered in rulebook window" leaves them out.`);

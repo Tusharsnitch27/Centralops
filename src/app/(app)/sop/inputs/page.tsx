@@ -145,7 +145,7 @@ export default async function SopInputs({ searchParams }: { searchParams: Promis
           {defStream && form ? (
             form.lines.length ? (
               <ValuesForm key={`${defStream.id}:${formPeriod}`} mode="projection" streamId={defStream.id} period={formPeriod} periodLabel={fmtMonth(formPeriod)}
-                lines={form.lines} labels={form.labels} dims={form.dims} cells={form.cells} prev={form.prev} started={formPeriod <= cur} monthOnly={form.monthOnly}
+                lines={form.lines} labels={form.labels} dims={form.dims} cells={form.cells} prev={form.prev} started={formPeriod <= cur && u.role !== "admin"} monthOnly={form.monthOnly}
                 info={{ stream: defStream.name, owner: defStream.poc_name ?? defStream.poc_label, due: formCell ? fmtDate(formCell.due_date) : null, guideline: guidelineFor(defStream.name) }}
                 disabled={!canSubmit || lockedForMe} disabledReason={lockedForMe ? `Locked — submitted ${lock.since}. Projections lock 24 hours after submission; ask an admin to change them.` : canSubmit ? undefined : `Only ${defStream.poc_name ?? "the POC"} or a PM can submit`} />
             ) : <EmptyState compact title="No lines configured" body="Add lines for this stream in Projections → Data source." />

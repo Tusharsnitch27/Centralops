@@ -23,7 +23,7 @@ export async function applyInputsToPlan(streamId: string, period: string) {
   const map = s?.code ? FEED[s.code] : undefined;
   if (!map) return;
   const vals = await q<{ name: string; metric: string | null; day: string; dimension: string; v: number }>(
-    `select l.name, l.metric, v.period_label as day, v.dimension, coalesce(v.projection, v.revised_projection)::float8 as v
+    `select l.name, l.metric, v.period_label as day, v.dimension, coalesce(v.revised_projection, v.projection)::float8 as v
      from sop_values v join sop_lines l on l.id = v.line_id
      where l.stream_id = $1 and l.active and v.period = $2 and v.period_label ~ '^\\d{4}-\\d{2}-\\d{2}$'`, [streamId, period]);
   if (!vals.length) return;

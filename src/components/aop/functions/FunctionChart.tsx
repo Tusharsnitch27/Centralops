@@ -66,17 +66,10 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
               <div className="rounded-lg border border-line bg-surface px-3 py-2 text-[12px]" style={{ boxShadow: "var(--shadow-pop)" }}>
                 <div className="mb-1 font-medium text-ink">{p.label}</div>
                 <Row k="Projected" v={num(p.projected)} />
-                <Row k={received} v={num(p.received)} />
-                <Row k="Processed" v={num(p.processed)} />
+                <Row k={`${received} / processed`} v={`${num(p.received)} / ${num(p.processed)}`} />
                 {hasIssues && <Row k="Issues" v={num(p.issues)} />}
-                <Row k={`${heads}, actual`} v={hc(p.actualHeads)} />
-                <Row k={`${heads}, needed (actual volume)`} v={hc(p.idealHeads)} />
-                {p.planHeads !== undefined && <Row k={`${heads}, plan (projection)`} v={hc(p.planHeads)} />}
-                {p.avgHeads !== undefined && <Row k="Plan on roll, average day" v={hc(p.avgHeads)} />}
-                {p.avgCost !== undefined && <Row k="Plan ₹ for the month, average day" v={inr(p.avgCost)} />}
-                <Row k="₹ / unit" v={r2(p.costPerUnit)} />
-                <Row k="Needed ₹ / unit (actual volume at the norm)" v={r2(p.idealCostPerUnit)} />
-                {p.planCostPerUnit !== undefined && <Row k="Plan ₹ / projected unit" v={r2(p.planCostPerUnit)} />}
+                <Row k={`${heads}, actual / needed`} v={`${hc(p.actualHeads)} / ${hc(p.idealHeads)}`} />
+                <Row k="₹ / unit, actual / needed" v={`${r2(p.costPerUnit)} / ${r2(p.idealCostPerUnit)}`} />
                 {hasOverlay && <Row k={overlay!} v={p.overlay == null ? "—" : `${p.overlay.toFixed(0)}%`} />}
               </div>
             );
