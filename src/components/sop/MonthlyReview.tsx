@@ -124,7 +124,7 @@ function WhTile({ name, pts, tone }: { name: string; pts: WhPoint[]; tone: strin
           ))}
           <span className="flex items-center gap-1.5 text-ink-3"><span className="size-2 rounded-sm bg-muted ring-1 ring-inset ring-line" />Free<b className="ml-auto font-semibold tabular text-ink">{lakh(free)}</b></span>
           <span className="col-span-2 mt-1 flex items-center gap-1.5 border-t border-line pt-1.5 text-ink-2"><b className="font-semibold">Total used</b><b className="ml-auto font-semibold tabular text-ink">{lakh(cur!.inventory ?? 0)}</b><span className="text-ink-4">of {lakh(cur!.capacity)} capacity</span></span>
-          {cur!.spCap != null && <span className="col-span-2 text-[11.5px] text-ink-4">Racks {lakh(cur!.binUsed ?? 0)} of {lakh(cur!.binCap)} · {pc(cur!.binUtil)} — floor {lakh(cur!.spUsed ?? 0)} of {lakh(cur!.spCap)} · {pc(cur!.spUtil)}</span>}
+          {cur!.spCap != null && name !== "Total" && <span className="col-span-2 text-[11.5px] text-ink-4">Racks {lakh(cur!.binUsed ?? 0)} of {lakh(cur!.binCap)} · {pc(cur!.binUtil)} — floor {lakh(cur!.spUsed ?? 0)} of {lakh(cur!.spCap)} · {pc(cur!.spUtil)}</span>}
         </div>
       ) : <div className="mt-2 text-[12.5px] text-ink-3"><b className="font-semibold text-ink">{cur?.inventory != null ? lakh(cur.inventory) : "—"}</b> used of <b className="font-semibold text-ink">{cur ? lakh(cur.capacity) : "—"}</b> capacity</div>}
       {notSellable != null && notSellable > 0 && (
@@ -143,6 +143,8 @@ function WhTable({ wh, prepack }: { wh: Data["wh"]; prepack: Data["prepack"] }) 
   const hasPP = Object.keys(prepack).length > 0;
   const hasArea = wh.Total.some((p) => p.spUsed != null || p.spCap != null);
   const hasSplit = wh.Total.some((p) => p.good != null);
+  // racks / floor lines only for a warehouse that has a floor area (North is all racks)
+  const areaRows = (name: string, pts: WhPoint[]) => name !== "Total" && pts.some((p) => p.spCap != null);
   return (
     <div className="card overflow-x-auto">
       <table className="w-full min-w-[900px] border-collapse text-[13px]">
@@ -156,8 +158,8 @@ function WhTable({ wh, prepack }: { wh: Data["wh"]; prepack: Data["prepack"] }) 
           {blocks.map(([name, pts, bg]) => (
             <Fragment key={name}>
               <tr className="border-t border-line">
-                <td rowSpan={3 + (hasSplit ? 3 : 0) + (hasArea ? 4 : hasPP ? 1 : 0)} className="pin left-0 w-[140px] min-w-[140px] px-4 py-2 align-middle text-[13px] font-semibold" style={{ background: bg }}>{name}</td>
-                <td className={cn(PIN2, "text-ink-3")}>{hasArea ? "Capacity, racks + floor (lakh units)" : "Capacity (lakh units)"}</td>
+                <td rowSpan={3 + (hasSplit ? 3 : 0) + (hasArea ? 2 + (areaRows(name, pts) ? 2 : 0) : hasPP ? 1 : 0)} className="pin left-0 w-[140px] min-w-[140px] px-4 py-2 align-middle text-[13px] font-semibold" style={{ background: bg }}>{name}</td>
+                <td className={cn(PIN2, "text-ink-3")}>{areaRows(name, pts) ? "Capacity, racks + floor (lakh units)" : "Capacity (lakh units)"}</td>
                 {pts.map((p) => <td key={p.period} className="px-4 py-2 text-right tabular">{(p.capacity / 100000).toFixed(2)}</td>)}
               </tr>
               {hasSplit && ([["good", "Good stock"], ["bad", "Bad inventory"], ["other", "Blocked + not found + putaway pending"]] as const).map(([k, label]) => (
@@ -184,7 +186,7 @@ function WhTable({ wh, prepack }: { wh: Data["wh"]; prepack: Data["prepack"] }) 
                   </td>
                 ))}
               </tr>
-              {hasArea && ([["Racks", "binUsed", "binCap", "binUtil"], ["Floor space", "spUsed", "spCap", "spUtil"]] as const).map(([label, used, cap, util]) => (
+              {hasArea && areaRows(name, pts) && ([["Racks", "binUsed", "binCap", "binUtil"], ["Floor space", "spUsed", "spCap", "spUtil"]] as const).map(([label, used, cap, util]) => (
                 <tr key={label} className="border-t border-line/60 text-[12px]">
                   <td className={cn(PIN2, "text-ink-3")}>↳ {label} utilisation %</td>
                   {pts.map((p) => <td key={p.period} title={p[used] != null && p[cap] ? `${(p[used]! / 100000).toFixed(2)}L of ${(p[cap]! / 100000).toFixed(2)}L` : undefined}
@@ -355,7 +357,7 @@ function FlowTable({ rows, current, wh }: { rows: FlowCalc[]; current: string; w
   const cell = (v: number) => <td className="text-right tabular">{lakh(v)}</td>;
   const area = (w: "South" | "North", p: string) => {
     const pts = wh[w], i = pts.findIndex((x) => x.period === p), at = pts[i], prev = i > 0 ? pts[i - 1] : undefined;
-    if (!at || (at.spUsed == null && at.spCap == null)) return null;
+    if (!at || at.spCap == null) return null;
     return {
       bin: { label: "Bin space", note: "warehouse categories", cap: at.binCap || null, open: prev?.binUsed ?? null, close: at.binUsed },
       floor: { label: "Floor space", note: "pre-packs (pieces) + non-apparel", cap: at.spCap, open: prev?.spUsed ?? null, close: at.spUsed },
