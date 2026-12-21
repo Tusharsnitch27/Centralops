@@ -49,7 +49,7 @@ export async function savingsLevers(site: FnSite, mode: FnMode, range: FnRange |
     out.push({ fn: "b2c_shopify", label: "Split orders at billed cost per forward AWB", rupees: amount, note: "May overlap with packaging." });
     for (const fn of ["b2c_shopify", "b2c_marketplace"] as const) {
       const courier = (await safe("category", categoryView(fn, site, months)))?.courier;
-      if (courier) out.push({ fn, label: "Non-apparel packaging above apparel", rupees: sumAll(months.map(m => courier.premium[courier.months.indexOf(m)] ?? null)) });
+      if (site === "Both" && courier && !courier.unpriced) out.push({ fn, label: "Non-apparel packaging above apparel", rupees: sumAll(months.map(m => courier.premium[courier.months.indexOf(m)] ?? null)) });
     }
   }
   return out.filter(l => l.rupees == null || l.rupees > 0).sort((a, b) => (b.rupees ?? -1) - (a.rupees ?? -1));

@@ -62,6 +62,18 @@ export function rowTotals(rows: ReturnType<typeof simpleRow>[]) {
   };
 }
 
+/** Allocate each site's measured extra cost once. Unknown drivers leave a balance for review. */
+export function extraBreakdown(extra: number, held: number | null, adhoc: number | null, projection: number | null) {
+  let balance = extra;
+  function take(estimate: number | null) {
+    if (estimate == null) return null;
+    const amount = Math.min(balance, Math.max(0, estimate));
+    balance -= amount;
+    return amount;
+  }
+  return { held: take(held), adhoc: take(adhoc), volume: take(projection), review: balance };
+}
+
 /** Both = South + North; any site missing makes it missing. */
 export { sumAll as sumSites } from "./overviewMath.ts";
 

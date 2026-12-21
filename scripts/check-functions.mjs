@@ -572,3 +572,10 @@ assert.deepEqual(splitSavings(106194, 106518, 50), { extra: 324, rupees: 16200 }
   assert.deepEqual(dayRange("2025-01-01", "2026-10-31"), { from: addDays("2026-10-31", -185), to: "2026-10-31" });
   assert.deepEqual(dayRange("junk", "x"), { from: addDays(y, -29), to: y });
 }
+
+{
+  const { extraBreakdown } = await import("../src/server/functions/planMath.ts");
+  assert.deepEqual(extraBreakdown(500, 100, 150, 600), { held: 100, adhoc: 150, volume: 250, review: 0 });
+  assert.deepEqual(extraBreakdown(500, null, null, null), { held: null, adhoc: null, volume: null, review: 500 });
+  assert.deepEqual(extraBreakdown(500, 0, 0, -200), { held: 0, adhoc: 0, volume: 0, review: 500 });
+}

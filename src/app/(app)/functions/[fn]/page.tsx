@@ -6,21 +6,24 @@ import { n0, Section } from "@/components/aop/processing/bits";
 import { entitledUser } from "@/server/auth/grants";
 import { NoAccess } from "@/components/ui";
 import { dayOnDay } from "@/server/functions/dayOnDay";
-import { simpleRow } from "@/server/functions/planMath";
+import { OwnerCosts, owners } from "@/components/functions/OwnerCosts";
+import { sumAll } from "@/server/functions/overviewMath";
 import { FN } from "@/server/functions/sources";
 import { fnWindow, functionView } from "@/server/functions/view";
 import { splitByShare } from "@/server/functions/math";
 import { categoryView, orderTypeView, type CategoryView } from "@/server/functions/category";
 import type { Cause, FnKey, FnMode, FnSite, FunctionView, GapPart } from "@/server/functions/types";
 import type { Pointers } from "@/server/functions/slaMath";
-import { fmtDate, fmtMonth } from "@/lib/dates";
+import { addDays, addMonths, monthStart, fmtDate, fmtMonth } from "@/lib/dates";
 import { dayRange, fnHref, fnOfSlug, parseMode, parseSite } from "@/lib/functions";
 import { heads as hc, inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 type SP = { site?: string; mode?: string; scenario?: string; cycle?: string; from?: string; to?: string };
 export async function generateMetadata({ params }: { params: Promise<{ fn: string }> }) {
-  const fn = fnOfSlug((await params).fn);
+  const slug = (await params).fn;
+  if (Object.hasOwn(owners, slug)) return { title: "Cost Control · " + owners[slug]!.label };
+  const fn = fnOfSlug(slug);
   return { title: fn ? `Cost Control · ${FN[fn].label}` : "Cost Control" };
 }
 const RECEIVED: Record<FnKey, string> = { inwards: "Received", b2c_shopify: "Orders", b2c_marketplace: "Orders", b2b_retail: "Store orders", b2b_marketplace: "Orders", b2c_returns: "Returns received (packets)", b2b_returns: "Received" };
@@ -34,16 +37,38 @@ export default async function FunctionPage({ params, searchParams }: { params: P
   if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
   const [{ fn: slug }, sp] = await Promise.all([params, searchParams]);
   const fn = fnOfSlug(slug);
-  if (!fn) notFound();
+
   const site: FnSite = parseSite(sp.site), mode: FnMode = parseMode(sp.mode);
   const rulebook = fn === "b2b_retail" && sp.scenario === "1";
   const q = { site, mode, cycle: sp.cycle, scenario: rulebook ? "1" : undefined, from: sp.from, to: sp.to };
   const range = mode === "day" ? dayRange(sp.from, sp.to) : undefined, win = fnWindow(mode, range);
+  const subtitle = `${fmtDate(win.from)} to ${fmtDate(win.to)}`;
+  const premium = (cats: CategoryView | null) => {
+    const courier = cats?.courier;
+    if (!courier || courier.unpriced || site !== "Both" || win.from !== monthStart(win.from) ||
+        win.to !== addDays(addMonths(monthStart(win.to), 1), -1)) return null;
+    return sumAll(win.months.map(m => courier.premium[courier.months.indexOf(m)] ?? null));
+  };
+  if (!fn) {
+    if (!Object.hasOwn(owners, slug)) notFound();
+    const owner = owners[slug]!;
+    const showRetail = owner.functions.includes("b2b_retail");
+    const showShopify = slug === "b2c-dispatch";
+    const [daily, retail, shopify, categories] = await Promise.all([
+      dayOnDay(site, win.from, win.to),
+      showRetail ? functionView("b2b_retail", site, mode, range) : null,
+      showShopify ? functionView("b2c_shopify", site, mode, range) : null,
+      showShopify ? categoryView("b2c_shopify", site, win.months) : null,
+    ]);
+    return <>
+      <FunctionsHeader active="overview" owner={slug} q={q} title={owner.label} subtitle={subtitle} />
+      <OwnerCosts daily={daily} functions={owner.functions} owner={slug} retail={retail} shopify={shopify} premium={premium(categories)} q={q} />
+    </>;
+  }
   // By category needs only the window's months, so it starts with functionView instead of after it
   const wm = fnWindow("month").months; // month-view table: heads and ₹ are the month points
   const [view, cats, otypes, daily] = await Promise.all([functionView(fn, site, mode, range), categoryView(fn, site, win.months),
     mode === "month" ? orderTypeView(fn, site, wm) : Promise.resolve(null), dayOnDay(site, win.from, win.to)]);
-  const team = simpleRow(daily.days.map(day => daily.rows[day]![fn]));
   const href = (o: { scenario?: string }) => fnHref(fn, { ...q, ...o });
 
   const label = (key: string) => (mode === "day" ? fmtDate(key) : fmtMonth(key));
@@ -58,12 +83,8 @@ export default async function FunctionPage({ params, searchParams }: { params: P
       <FunctionsHeader active={fn} q={q} title={FN[fn].label}
         subtitle={mode === "day" ? `${fmtDate(win.from)} to ${fmtDate(win.to)}` : "Financial year to date"} />
 
-      <div className="mb-3 grid gap-3 sm:grid-cols-3">
-        {[["Team cost", team.cost], ["Work needed", team.neededCost], ["Extra staffing cost", team.idleCost]].map(([label, amount]) =>
-          <div key={label} className="card p-4"><div className="text-ink-3">{label}</div><strong className="text-2xl">{inr(amount as number | null)}</strong></div>)}
-      </div>
-      <p className="mb-3 text-ink-3">{team.days} of {daily.days.length} days covered. Extra staffing counts each day separately after sharing staff across channels. Payroll estimates apply where payroll is pending.</p>
-      {fn === "b2b_retail" && <p className="mb-3 text-warn">Retail owner and Malhar to confirm the rulebook plan and daily target. Only people present above the work needed count as extra.</p>}
+      <OwnerCosts daily={daily} functions={[fn]} q={q} retail={fn === "b2b_retail" ? view : null}
+        shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} />
       <details open={rulebook}>
       <summary className="cursor-pointer py-3 font-medium">How these are counted</summary>
       <div className="card mb-3 px-4 py-3">
@@ -93,7 +114,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
         {(view.explain.notes.length > 0 || view.explain.adhoc.length > 0 || view.explain.sharedTeam) && <Explain e={view.explain} />}
         {cats && <Categories c={cats} fn={fn} />}
         {otypes && <OrderTypes items={otypes} points={view.points} />}
-        <Section title="How these are counted"><Definitions /></Section>
+        <Section title="How these are counted"><Definitions />{view.grey.map(note => <p className="px-4 pb-2 text-xs" key={note}>{note}</p>)}</Section>
       </div>
       </details>
     </div>

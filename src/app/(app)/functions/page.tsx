@@ -57,6 +57,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
     partial: partial(p.cells.total) || (mode === "month" && p.key === view.mtd), perTxn: p.cells.total.perTxn }));
   const span = mode === "day" ? `${fmtDate(view.from)} – ${fmtDate(view.to)}` : "financial year to date";
   const minDays = Math.min(...rows.map(row => row.days));
+  const maxDays = Math.max(...rows.map(row => row.days));
   const estimates = view.months.some(m => m.basis === "calculated");
   return (
     <div className="animate-fade-in">
@@ -67,11 +68,15 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
       <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Tile label="Manpower cost" value={inr(total.cost)} foot={`${span} · ${estimates ? "includes estimates" : "covered days"}`} tone={minDays < daily.days.length ? "warn" : undefined}
           hint="WH payroll sheet where booked, else salary calculation. Days with attendance and the items feed." />
-        <Tile label="Extra staffing cost" value={inr(total.idleCost)} foot={`${hc(total.excessHeads)} heads a day more than the volume needed`} tone={(total.idleCost ?? 0) > 0 ? "bad" : undefined}
+        <Tile label="Extra staffing cost" value={inr(total.idleCost)} foot={`${hc(total.excessHeads)} extra heads per day after sharing staff`} tone={(total.idleCost ?? 0) > 0 ? "bad" : undefined}
           hint="Heads present beyond what the day's actual volume needed, × ₹ per head-day. The seven functions." />
         <Tile label="Cost per item handled" value={rs(total.perUnit)} foot={`${n0(total.actual)} items handled`}
           hint="Manpower cost ÷ items handled (put away, dispatched, moved in audits), same covered days." />
       </div>
+
+      {minDays < daily.days.length && <p className="mb-3 text-warn">
+        Partial data · {minDays === maxDays ? minDays : `${minDays}–${maxDays}`} of {daily.days.length} days per team. Totals add the available days for each team.
+      </p>}
 
       {/* 2 · the one table: cost per function and where it was idle */}
       <div className="mb-3"><SimpleTable rows={rows} q={q} /></div>
@@ -100,7 +105,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
             <DayOnDay d={dodData} q={dq} mode={dod} plan={plan} />
           </Section>
         ) : <MonthTable d={view} />}
-        <Section title="Trend" sub="Items handled, heads and ₹ per item">
+        <Section title="Trend" sub="Unit costs use site days with all activities reported">
           <div className="px-4 py-3"><OverviewTrend data={trend} /></div>
         </Section>
         <div id="by-function"><FunctionTable d={view} q={q} /></div>
@@ -143,7 +148,7 @@ function SimpleTable({ rows, q }: { rows: Simple[]; q: Parameters<typeof fnHref>
             <th className="text-right">Extra heads</th>
             <th className="text-right">Manpower cost</th>
             <th className="text-right" title="Actual heads beyond needed × ₹ per head-day">Extra staffing cost</th>
-            <th className="text-right">Idle share</th>
+            <th className="text-right">Extra share</th>
             <th className="text-right">₹ per unit</th></tr></thead>
           <tbody>
             {sorted.map((r) => {
@@ -187,7 +192,7 @@ function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>
     return (
       <tr key={k} className={cn(k === "total" && "font-medium", k === "support" && "text-ink-3")}>
         <td>
-          {fn ? <Link href={fnHref(fn, q)} className="group inline-flex items-center gap-1 font-medium text-ink hover:text-accent-ink">{FN_LABEL(k)}<ChevronRight size={13} className="text-ink-4 group-hover:text-accent-ink" /></Link> : FN_LABEL(k)}
+          {fn ? <Link href={fnHref(fn, q)} className="group inline-flex items-center gap-1 font-medium text-ink hover:text-accent-ink">{FN_LABEL(k)}<ChevronRight size={13} className="text-ink-4 group-hover:text-accent-ink" /></Link> : k === "total" ? "All activities · complete days only" : FN_LABEL(k)}
           {fn && <span className="block text-[11px] text-ink-4">{OVERVIEW_FN[fn].txn.unit}</span>}
           {k === "support" && <span className="block text-[11px] text-ink-4">{SUPPORT_TXN.unit}</span>}
           {k === "total" && <span className="block text-[11px] font-normal text-ink-4">items handled, every activity</span>}
@@ -228,7 +233,7 @@ function FunctionTable({ d, q }: { d: OverviewData; q: Parameters<typeof fnHref>
 /** Month on month, warehouse total: the month-to-date month and partial coverage marked; ratios from summed figures over covered days. */
 function MonthTable({ d }: { d: OverviewData }) {
   return (
-    <Section title="Month on month" sub="Warehouse total, covered days">
+    <Section title="Month on month" sub="Costs include only site days with all activities reported">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[760px]">
           <thead><tr><th>Month</th><th className="text-right">Heads a day</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th><th className="text-right">Manpower cost</th>
