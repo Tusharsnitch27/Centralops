@@ -82,14 +82,14 @@ export default async function LogisticsPage({ searchParams }: { searchParams: Pr
 
       <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-4">
         {([["B2C courier cost per forward AWB", r2(div(b2cTot.cost, fwdAll)), !b2c.length ? "Not booked" : `${inrFull(b2cTot.cost)} billed · ${n0(fwdAll)} forward AWBs`],
-          ["B2B freight", inrFull(tot.freight), `${n0(tot.lrs)} LRs · ${r2(div(tot.freight, tot.qty))} / unit`],
+          ["B2B freight", byMonth.length ? inrFull(tot.freight) : "not booked", byMonth.length ? `${n0(tot.lrs)} LRs · ${r2(div(tot.freight, tot.qty))} / unit` : "No LR data"],
           ["1-box LRs", pc(div(tot.oneBoxLrs, tot.lrs)), `${pc(div(tot.oneBoxFreight, tot.freight))} of B2B freight`],
           ["Credit notes", "not applied", "figures as billed"]] as const).map(([l, v, s]) => (
           <div key={l} className="card px-3 py-2.5"><div className="text-[11px] text-ink-4">{l}</div><div className="text-[20px] font-semibold leading-tight tabular">{v}</div><div className="text-[11px] text-ink-4">{s}</div></div>))}
       </div>
 
       <div className="space-y-3">
-        <Section open title="B2C · courier cost and RTO" sub="Both sites">
+        {!b2c.length ? <EmptyState compact title="B2C courier bills not booked" /> : <Section open title="B2C · courier cost and RTO" sub="Both sites">
           <div className="overflow-x-auto"><table className="table-base min-w-[1000px]">
             <thead><tr><th>Courier</th><th className="text-right">FWD AWBs</th><th className="text-right">Share</th><th className="text-right">₹ / forward AWB</th><th className="text-right">FWD CPI</th><th className="text-right">RTO %</th><th className="text-right">RTO CPS</th><th className="text-right">DTO AWBs</th><th className="text-right">DTO CPS</th><th className="text-right">Billed ₹</th></tr></thead>
             <tbody>{couriers.map((k) => { const f = c(k, "FWD"), r = c(k, "RTO"), d = c(k, "DTO"); const rto = div(r.awbs, f.awbs);
@@ -109,7 +109,7 @@ export default async function LogisticsPage({ searchParams }: { searchParams: Pr
                 const fwd = couriers.reduce((a, k) => a + c(k, "FWD", m).awbs, 0), cost = couriers.reduce((a, k) => a + c(k, "FWD", m).cost + c(k, "RTO", m).cost + c(k, "DTO", m).cost, 0);
                 return <td key={m} className="text-right tabular">{r2(div(cost, fwd))}</td>; })}</tr>
             </tbody></table></div>
-        </Section>
+        </Section>}
 
         <Section open title="B2B · by month" sub={`${cat ? cat.join(", ") : "All dispatch categories"} · ${site}`}>
           <div className="mb-2 flex flex-wrap gap-1"><Link scroll={false} href={href({ cat: undefined })} className={cn("rounded-md px-2 py-1 text-[12px]", !cat ? "bg-ink text-white" : "text-ink-3 ring-1 ring-inset ring-line")}>All categories</Link>

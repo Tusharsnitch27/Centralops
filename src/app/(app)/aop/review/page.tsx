@@ -39,6 +39,11 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
           </Link>
         )}
       </div>
+      {cycle.fy_start === "2026-04-01" && <aside className="card mb-4 p-4 text-sm">
+        <strong>Logistics · Cost Master notes</strong>
+        <p>April has no B2C or quick commerce budget against booked charges (D5/F5 and D16/F16). Those charges are excluded from the matched variance.</p>
+        <p>July’s main B2C charges are Blue Dart, Blitz and Shadowfax (R5, R6, R8 and R11). Confirm the billing periods before attributing the increase to rates.</p>
+      </aside>}
       <ReviewTable tree={tree} period={period} editable={[...editableItemIds(m, user)]} onlyMine={onlyMine} />
       {manage && <div className="mt-4"><VarianceGrid tree={tree} /></div>}
     </div>

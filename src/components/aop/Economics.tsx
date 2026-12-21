@@ -23,15 +23,15 @@ export function Economics({ months, rows }: { months: string[]; rows: Attributio
   return (
     <div className="overflow-x-auto">
       <table className="table-base min-w-[760px]">
-        <thead><tr><th>Month</th><th className="text-right">Warehouse ₹</th><th className="text-right">Units</th><th className="text-right">WH ₹ / item</th><th className="text-right">Logistics ₹</th><th className="text-right">Shipments</th><th className="text-right">Logistics ₹ / shipment</th><th className="text-right">Total ₹ / item</th></tr></thead>
+        <thead><tr><th>Month</th><th className="text-right">Warehouse ₹</th><th className="text-right">Units</th><th className="text-right">WH ₹ / item</th><th className="text-right">Logistics ₹</th><th className="text-right">Shipments</th><th className="text-right">Total ₹ / item</th></tr></thead>
         <tbody>{months.map((p) => {
           const w = fam(p, "warehouse"), l = fam(p, "logistics");
           return (
             <tr key={p}>
               <td className="font-medium">{monLabel(p)}</td>
-              <td className="text-right tabular">{inr(w.amt || null)}</td><td className="text-right tabular text-ink-3">{w.units ? new Intl.NumberFormat("en-IN").format(Math.round(w.units)) : "—"}</td><td className="text-right tabular">{cpi(w.cpi)}</td>
+              <td className="text-right tabular">{w.booked ? inr(w.amt) : "not booked"}</td><td className="text-right tabular text-ink-3">{w.units ? new Intl.NumberFormat("en-IN").format(Math.round(w.units)) : "—"}</td><td className="text-right tabular">{cpi(w.cpi)}</td>
               <td className="text-right tabular">{l.booked ? inr(l.amt) : "not booked"}</td>
-              <td className="text-right tabular text-ink-3">{l.units ? new Intl.NumberFormat("en-IN").format(Math.round(l.units)) : "—"}</td><td className="text-right tabular">{cpi(l.cpi)}</td>
+              <td className="text-right tabular text-ink-3">{l.units ? new Intl.NumberFormat("en-IN").format(Math.round(l.units)) : "—"}</td>
               <td className="text-right font-semibold tabular">{w.units && l.booked && !l.pending ? cpi((w.amt + l.mapped) / w.units) : "—"}</td>
             </tr>
           );

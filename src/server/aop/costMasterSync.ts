@@ -4,24 +4,23 @@ import { q } from "../db";
 
 /**
  * Warehouse Cost Master → AOP lines (13.4 #1, decided 21 Nov 2026). The Cost Master snapshot (wcm_source_line) is the source for
- *  - Warehousing & Fulfilment › <site section> › each warehousing head: actual (a booked head with no AOP line is added, no plan —
- *    e.g. South Petty Cash, so every booked rupee shows)
+ *  - Warehousing & Fulfilment › <site section> › each warehousing head: budget and actual
  *  - Warehousing & Fulfilment › <site section> › Monthly Manpower Cost / Monthly OT (added): plan = CM budget, actual = CM actual
  *  - Packaging › Channel level › Shopify / Marketplace / Store / B2B MP: actual
- * A cell an owner edited in the app is kept and its difference listed on the Summary; imported or empty cells take the Cost Master
+ * A cell an owner edited in the app is kept and its difference listed under Data; imported or empty cells take the Cost Master
  * figure. A blank Cost Master cell is missing: nothing is written or cleared. Owner-edited = the cell's latest aop_updates row,
  * unless it is the packaging engine's own write (value = its packages × rate month total): that figure is a driver, the Cost
- * Master invoice is the control (11.4). Runs once per snapshot from the seed (seed.aop_cm_sync = `${snapshot}|v2`).
+ * Master invoice is the control (11.4). Runs once per snapshot from the seed (seed.aop_cm_sync = `${snapshot}|${CM_SYNC_VERSION}`).
  */
 const SITE_SECTION: Record<string, string> = { South: "YLK 1 & 2 (South)", North: "North Warehouse" };
 const TARGETS = [
-  { family: "warehousing", fn: "Warehousing & Fulfilment", fields: { actual: "actual" } },
+  { family: "warehousing", fn: "Warehousing & Fulfilment", fields: { budget: "plan", actual: "actual" } },
   { family: "manpower", fn: "Warehousing & Fulfilment", fields: { budget: "plan", actual: "actual" } },
   { family: "ot", fn: "Warehousing & Fulfilment", fields: { budget: "plan", actual: "actual" } },
   { family: "packaging", fn: "Packaging", fields: { actual: "actual" } },
 ] as const;
 type Field = "plan" | "actual";
-export const CM_SYNC_VERSION = "v3"; // v3: re-sync after the provisional South Oct manpower (seed.wcm_prov_2611)
+export const CM_SYNC_VERSION = "v4"; // Include warehouse overhead budgets in the tracker.
 
 /** Cells an owner edited: item|period|field of the latest aop_updates row, minus the packaging engine's own writes. */
 async function ownerEdits(S: RunQ) {
@@ -69,7 +68,7 @@ export async function seedAopCostMaster(S: RunQ, snapshot: string) {
     const ik = `${sid}|${l.head.trim().toLowerCase()}`;
     let iid = itemId.get(ik) ?? (await S<{ id: string }>(`select id from aop_items where section_id = $1 and lower(trim(name)) = $2`, [sid, l.head.trim().toLowerCase()]))[0]?.id;
     if (!iid) {
-      if (l.amount === 0 && l.family !== "manpower" && l.family !== "ot") continue; // a head with no AOP line is added once it carries money (no plan)
+      if (l.amount === 0 && l.family !== "manpower" && l.family !== "ot") continue; // a head with no AOP line is added once it carries money
       iid = (await S<{ id: string }>(`insert into aop_items (cycle_id, section_id, name, metric, unit, direction, sort)
         values ($1,$2,$3,'Cost','inr','lower_better',(select coalesce(max(sort),0)+1 from aop_items where section_id = $2)) returning id`, [cyc.id, sid, l.head.trim()]))[0].id;
       added++;

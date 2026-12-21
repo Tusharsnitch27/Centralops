@@ -26,8 +26,10 @@ export function VarianceGrid({ tree }: { tree: SummaryTree }) {
       const diff = mm.cur - mm.prev;
       return { diff, rel: diff / Math.abs(mm.prev), good: dir === "lower_better" ? diff <= 0 : diff >= 0 };
     }
-    const base = mode === "plan" ? a.planReported : lines.reduce((s, l) => { const v = l.vals[p]; return v && v.actual != null && v.forecast != null ? s + v.forecast : s; }, 0);
-    const act = mode === "plan" ? a.actual : lines.reduce((s, l) => { const v = l.vals[p]; return v && v.actual != null && v.forecast != null ? s + v.actual : s; }, 0);
+    const field = mode === "plan" ? "plan" : "forecast";
+    const matched = lines.map((line) => line.vals[p]).filter((v) => v?.actual != null && v[field] != null);
+    const base = matched.reduce((sum, v) => sum + v[field]!, 0);
+    const act = matched.reduce((sum, v) => sum + v.actual!, 0);
     if (!base) return null;
     const diff = act - base;
     return { diff, rel: diff / Math.abs(base), good: impactOf(dir, base, act) >= 0 };
@@ -35,6 +37,7 @@ export function VarianceGrid({ tree }: { tree: SummaryTree }) {
 
   return (
     <div className="card overflow-hidden">
+      <p className="p-4 text-sm text-ink-3">Budget and provision comparisons include only lines with both figures.</p>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
         <div>
           <div className="text-[14.5px] font-semibold tracking-[-0.01em] text-ink">Monthly variance</div>
