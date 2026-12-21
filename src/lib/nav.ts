@@ -15,7 +15,7 @@ export const NAV: NavGroup[] = [
     { href: "/weekly", label: "Weekly updates", short: "Weekly", icon: "Newspaper", countKey: "weekly", hue: "#0f766e" },
   ] },
   { label: "Programs", items: [
-    { href: "/aop", label: "AOP", icon: "Wallet", countKey: "aop", hue: "#ea580c" },
+    { href: "/aop", label: "AOP tracker", short: "AOP", icon: "Wallet", countKey: "aop", hue: "#ea580c" },
     { href: "/functions", label: "Cost Control", icon: "Warehouse", hue: "#4f46e5" },
     { href: "/packaging-stock", label: "Packaging stock", short: "Pkg stock", icon: "Boxes", hue: "#b45309" },
     { href: "/sop", label: "S&OP", icon: "PackageSearch", countKey: "sop", hue: "#0891b2" },
@@ -34,3 +34,14 @@ export const SECTION_TABS: Record<string, { href: string; label: string }[]> = {
   others: [{ href: "/meetings", label: "Meetings & MoM" }, { href: "/library", label: "Ops Handbook" }],
   tasks: [{ href: "/tasks", label: "My list" }, { href: "/tasks/goals", label: "Goals & projects" }, { href: "/tasks/programs", label: "Programs" }, { href: "/tasks/all", label: "All views" }],
 };
+
+
+export const COST_TABS = [
+  ["overview", "Overview", "/functions"],
+  ["cost", "Unit costs", "/functions/cost"],
+  ["logistics", "Logistics", "/functions/logistics"],
+  ["warehouse", "Warehouse", "/functions/warehouse"],
+  ["processing", "Processing", "/functions/processing"],
+  ["analysis", "What if", "/functions/analysis"],
+  ["packaging", "Packaging actions", "/functions/packaging"],
+] as const;
