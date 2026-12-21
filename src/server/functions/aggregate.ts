@@ -247,8 +247,7 @@ export function spans(keys: string[], sites: string[]) {
 
 /**
  * B2C Shopify courier gap, each courier against its own Jul–Sep all-in cost per forward shipment (Σ cost ÷ Σ FWD AWBs over `base` months).
- * Rate on a shipment = the courier's latest month ≤ the shipment's month. Shipments whose courier lacks either are returned as unpriced
- * (named, by count); then `other` is null since part of the cost can't be attributed. No priced shipment → parts null.
+ * Require complete same-month pricing and baseline coverage for the window comparison.
  */
 export function courierSplit(ships: { month: string; courier: string; n: number }[], months: { courier: string; month: string; cost: number | null; fwd: number | null }[], base: string[]) {
   const ok = months.filter((m) => m.cost != null && m.fwd);
@@ -257,17 +256,24 @@ export function courierSplit(ships: { month: string; courier: string; n: number 
     const b = ok.filter((m) => m.courier === c && base.includes(monthKey(m.month)));
     if (b.length) baseline.set(c, b.reduce((a, m) => a + m.cost!, 0) / b.reduce((a, m) => a + m.fwd!, 0));
   }
-  let actual = 0, atBase = 0, rate = 0, priced = 0;
-  const unpriced = new Map<string, number>();
+  let rate = 0, priced = 0;
+  const missing = new Map<string, number>();
   for (const s of ships) {
-    const r = ok.filter((m) => m.courier === s.courier && monthKey(m.month) <= monthKey(s.month)).sort((a, b) => a.month.localeCompare(b.month)).at(-1), b = baseline.get(s.courier);
-    if (!r || b == null) { unpriced.set(s.courier, (unpriced.get(s.courier) ?? 0) + s.n); continue; }
-    const cps = r.cost! / r.fwd!;
-    actual += s.n * cps; atBase += s.n * b; rate += s.n * (cps - b); priced += s.n;
+    if (s.n <= 0) continue;
+    const month = monthKey(s.month);
+    const bill = ok.find((m) => m.courier === s.courier && monthKey(m.month) === month);
+    const baseRate = baseline.get(s.courier);
+    if (!bill || baseRate == null) {
+      const reason = bill ? "no Jul–Sep baseline" : "no usable bill";
+      const label = `${s.courier} (${month}, ${reason})`;
+      missing.set(label, (missing.get(label) ?? 0) + s.n);
+      continue;
+    }
+    rate += s.n * (bill.cost! / bill.fwd! - baseRate);
+    priced += s.n;
   }
-  const parts: GapPart[] | null = priced ? [
-    { cause: "courier_rate", rupees: rate, note: "courier rates against each courier's own Jul–Sep cost per shipment" },
-    { cause: "other", rupees: unpriced.size ? null : actual - atBase - rate, note: unpriced.size ? "couriers without a Jul–Sep rate" : "what the courier rates don't explain" },
+  const parts: GapPart[] | null = priced && !missing.size ? [
+    { cause: "courier_rate", rupees: rate, note: "Same-month bill against each courier’s own Jul–Sep cost per shipment." },
   ] : null;
-  return { parts, unpriced: [...unpriced].map(([courier, n]) => ({ courier, n })) };
+  return { parts, unpriced: [...missing].map(([label, n]) => ({ label, n })) };
 }

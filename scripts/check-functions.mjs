@@ -160,13 +160,14 @@ import { courierSplit } from "../src/server/functions/aggregate.ts";
 const lg = [{ courier: "A", month: "2026-07-01", cost: 100, fwd: 10 }, { courier: "A", month: "2026-08-01", cost: 300, fwd: 10 }, { courier: "A", month: "2026-10-01", cost: 300, fwd: 10 },
   { courier: "B", month: "2026-10-01", cost: 50, fwd: 10 }];
 const jas = ["2026-07", "2026-08", "2026-09"];
-const cs = courierSplit([{ month: "2026-11-01", courier: "A", n: 100 }], lg, jas); // baseline 400 ÷ 20 = 20; Nov rate = Oct 30 → (30 − 20) × 100
-assert.equal(cs.parts.find((p) => p.cause === "courier_rate").rupees, 1000);
-assert.equal(cs.parts.find((p) => p.cause === "other").rupees, 0);
-const cs2 = courierSplit([{ month: "2026-11-01", courier: "A", n: 100 }, { month: "2026-11-01", courier: "B", n: 7 }], lg, jas); // B has no Jul–Sep
-assert.equal(cs2.parts.find((p) => p.cause === "other").rupees, null);
-assert.deepEqual(cs2.unpriced, [{ courier: "B", n: 7 }]);
-assert.equal(courierSplit([{ month: "2026-11-01", courier: "B", n: 7 }], lg, jas).parts, null);
+const billed = { month: "2026-10-21", courier: "A", n: 100 };
+const missingBill = { ...billed, month: "2026-11-01" };
+assert.equal(courierSplit([billed], lg, jas).parts[0].rupees, 1000);
+assert.equal(courierSplit([missingBill], lg, jas).parts, null);
+const mixedBills = courierSplit([billed, missingBill], lg, jas);
+assert.equal(mixedBills.parts, null);
+assert.deepEqual(mixedBills.unpriced, [{ label: "A (2026-11, no usable bill)", n: 100 }]);
+assert.equal(courierSplit([{ ...billed, courier: "B" }], lg, jas).parts, null);
 console.log("functions courier OK");
 // gap pairs like the summary: a day with no attendance is left out of both sides, so Σ causes = Σ paired (actual − ideal)
 import { windowGap } from "../src/server/functions/aggregate.ts";

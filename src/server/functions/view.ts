@@ -197,9 +197,9 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   if (fn !== "inwards") grey.push("Work held up by issues is not recorded for this function.");
   if (left.length || dropped.length) grey.push(`The manpower gap leaves out ${[left.length ? spans(left, sites) : "", dropped.length ? (mode === "day" ? `${dropped.length} days` : spans(dropped.flatMap((k) => sites.map((s) => `${s}|${k}`)), sites)) : ""].filter(Boolean).join(" and ")}, which lack a norm, a projection, attendance or processed volume.`);
   if (fn === "b2c_shopify") {
-    grey.push(logistics?.parts ? "Courier cost is as billed, before credit notes." : "No courier has both a rate and a Jul–Sep history for these shipments, so the logistics gap is blank.");
+    grey.push(logistics?.parts ? "Courier cost is as billed, before credit notes." : "Courier comparison unavailable for the full period.");
     grey.push("The courier cost file has no channel split, so each courier's rate is its cost per shipment across all its B2C shipments.");
-    if (logistics?.unpriced.length) grey.push(`${logistics.unpriced.map((u) => `${n0(u.n)} ${u.courier}`).join(", ")} shipments have no Jul–Sep rate for their courier, so they are not priced.`);
+    if (logistics?.unpriced.length) grey.push(`${logistics.unpriced.map((u) => `${n0(u.n)} ${u.label}`).join(", ")} shipments are unpriced.`);
   }
 
   // summary: plain sentences with numbers
