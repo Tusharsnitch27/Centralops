@@ -38,9 +38,9 @@ export async function ledgerDetails(ids: string[]) {
            and w.snapshot_id = (select value #>> '{}' from app_settings where key = 'wcm.snapshot')
            and ((w.site = 'North' and c.section = 'North Warehouse') or (w.site = 'South' and c.section = 'YLK 1 & 2 (South)')
              or (w.family = 'packaging' and c.section = 'Channel level'))
-           and ((w.basis = 'budget' and c.plan is not null and w.family <> 'packaging') or (w.basis = 'actual' and c.actual is not null))
-         where w.amount is not null group by c.id, c.period, w.basis, c.plan, c.actual
-         having abs(sum(w.amount) - case when w.basis = 'budget' then c.plan else c.actual end) < 0.005
+         where w.amount is not null and w.basis in ('budget','provision','actual')
+         group by c.id, c.period, w.basis, c.plan, c.forecast, c.actual
+         having abs(sum(w.amount) - case w.basis when 'budget' then c.plan when 'provision' then c.forecast else c.actual end) < 0.005
          union all
          select c.id, c.period, case when u.field = 'actual' and c.section = 'Channel level' and exists (
            select 1 from pkg_monthly p where p.period = c.period and lower(p.aop_line) = lower(trim(c.name))

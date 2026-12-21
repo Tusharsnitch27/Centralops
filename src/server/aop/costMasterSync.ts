@@ -3,24 +3,22 @@ import type { RunQ } from "../db";
 import { q } from "../db";
 
 /**
- * Warehouse Cost Master → AOP lines (13.4 #1, decided 21 Nov 2026). The Cost Master snapshot (wcm_source_line) is the source for
- *  - Warehousing & Fulfilment › <site section> › each warehousing head: budget and actual
- *  - Warehousing & Fulfilment › <site section> › Monthly Manpower Cost / Monthly OT (added): plan = CM budget, actual = CM actual
- *  - Packaging › Channel level › Shopify / Marketplace / Store / B2B MP: actual
+ * The active Cost Master supplies budget, provision and invoices for warehouse overhead, staffing, overtime and packaging.
  * A cell an owner edited in the app is kept and its difference listed under Data; imported or empty cells take the Cost Master
  * figure. A blank Cost Master cell is missing: nothing is written or cleared. Owner-edited = the cell's latest aop_updates row,
  * unless it is the packaging engine's own write (value = its packages × rate month total): that figure is a driver, the Cost
  * Master invoice is the control (11.4). Runs once per snapshot from the seed (seed.aop_cm_sync = `${snapshot}|${CM_SYNC_VERSION}`).
  */
 const SITE_SECTION: Record<string, string> = { South: "YLK 1 & 2 (South)", North: "North Warehouse" };
+const fields = { budget: "plan", provision: "forecast", actual: "actual" } as const;
 const TARGETS = [
-  { family: "warehousing", fn: "Warehousing & Fulfilment", fields: { budget: "plan", actual: "actual" } },
-  { family: "manpower", fn: "Warehousing & Fulfilment", fields: { budget: "plan", actual: "actual" } },
-  { family: "ot", fn: "Warehousing & Fulfilment", fields: { budget: "plan", actual: "actual" } },
-  { family: "packaging", fn: "Packaging", fields: { actual: "actual" } },
+  { family: "warehousing", fn: "Warehousing & Fulfilment", fields },
+  { family: "manpower", fn: "Warehousing & Fulfilment", fields },
+  { family: "ot", fn: "Warehousing & Fulfilment", fields },
+  { family: "packaging", fn: "Packaging", fields },
 ] as const;
-type Field = "plan" | "actual";
-export const CM_SYNC_VERSION = "v4"; // Include warehouse overhead budgets in the tracker.
+type Field = typeof fields[keyof typeof fields];
+export const CM_SYNC_VERSION = "v5"; // Include provisions and packaging budgets.
 
 /** Cells an owner edited: item|period|field of the latest aop_updates row, minus the packaging engine's own writes. */
 async function ownerEdits(S: RunQ) {
@@ -40,7 +38,7 @@ async function targets(S: RunQ, snapshot: string) {
   if (!cyc) return null;
   const lines = await S<{ family: string; basis: string; site: string; head: string; period: string; amount: number | null }>(
     `select family, basis, site, head, period::text as period, case when count(amount) = 0 then null else sum(amount) end::float8 as amount
-     from wcm_source_line where snapshot_id = $1 and family = any($2::text[]) and basis in ('actual','budget')
+     from wcm_source_line where snapshot_id = $1 and family = any($2::text[]) and basis in ('actual','budget','provision')
        and period >= $3::date and period < ($3::date + make_interval(months => $4)) group by 1, 2, 3, 4, 5`,
     [snapshot, TARGETS.map((t) => t.family), cyc.fy_start, cyc.months]);
   return { cyc, lines };
@@ -91,10 +89,10 @@ export async function costMasterDiffs(): Promise<CmDiff[]> {
   const t = await targets(q, snap);
   if (!t) return [];
   const rows = await q<{ item_id: string; item: string; section: string; fn: string; period: string; field: Field; v: number | null }>(
-    `select distinct i.id as item_id, i.name as item, s.name as section, f.name as fn, u.period::text as period, u.field, (case u.field when 'plan' then v.plan when 'actual' then v.actual end)::float8 as v
+    `select distinct i.id as item_id, i.name as item, s.name as section, f.name as fn, u.period::text as period, u.field, (case u.field when 'plan' then v.plan when 'forecast' then v.forecast when 'actual' then v.actual end)::float8 as v
      from aop_updates u join aop_items i on i.id = u.item_id join aop_sections s on s.id = i.section_id join aop_sections f on f.id = s.parent_id
      left join aop_period_values v on v.item_id = u.item_id and v.period = u.period
-     where i.cycle_id = $1 and u.field in ('plan','actual')`, [t.cyc.id]);
+     where i.cycle_id = $1 and u.field in ('plan','forecast','actual')`, [t.cyc.id]);
   const edited = await ownerEdits(q);
   const out: CmDiff[] = [];
   for (const r of rows) {
