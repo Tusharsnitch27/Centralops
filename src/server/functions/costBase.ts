@@ -22,18 +22,10 @@ export type MonthCost = { basis: "booked" | "calculated" | null; cost: number | 
  * head-day present for a site-month = booked payroll (Cost Master → AOP "Monthly Manpower Cost" + "Monthly OT") ÷ the month's head-days, else
  * the salary calculation (salary master ÷ 23, no OT). A function's cost = its head-days × that rate, so functions + support add to the total.
  */
-export async function costBase(sites: Site[], from: string, to: string, months: string[]) {
+export async function monthlyPay(sites: Site[], months: string[], through: string) {
   const firstMonth = months[0]!;
-  // rates and the B2B split read whole months (to yesterday), whatever `to` is: a mid-month window costs a day as the Overview does
-  const yest = addDays(today(), -1), monthEnd = addDays(addMonths(monthStart(to), 1), -1);
-  const full = [to, monthEnd < yest ? monthEnd : yest].sort().at(-1)!;
-  const [heads, stage, booked, prov, rates, monthHeads] = await Promise.all([
-    q<HeadRow>(`select d.day::text as day, sm.warehouse as site, coalesce(fm.department, d.func) as dept, sum(d.heads)::float8 as heads
-       from mp_daily d join mp_site_map sm on sm.site = d.site left join mp_func_map fm on fm.func = d.func
-       where d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2, 3`, [from, to, sites]),
-    q<StageRow>(`select day::text as day, site, stream, event, source, sum(qty)::float8 as qty from wcm_stage_output
-       where day between $1 and $2 and site = any($3::text[]) and event = any($4::text[]) group by 1, 2, 3, 4, 5`,
-      [firstMonth, full, sites, ["shipments", "dispatched", "putaway_lines", "putaway", "audit_move", "ordered"]]), // ordered: UC items' daily row, B2B Marketplace's coverage
+  const full = payWindowEnd(through);
+  const [booked, prov, rates, monthHeads] = await Promise.all([
     q<{ site: string; month: string; item: string; actual: number }>(
       `select case when s.name ilike '%north%' then 'North' else 'South' end as site, v.period::text as month, i.name as item, v.actual::float8 as actual
        from aop_items i join aop_sections s on s.id = i.section_id join aop_sections p on p.id = s.parent_id
@@ -58,6 +50,27 @@ export async function costBase(sites: Site[], from: string, to: string, months: 
     else if (hd) { const r = salaryOf(s, m) / WD; monthCost.set(`${s}|${m}`, { basis: "calculated", cost: hd * r, ot: null, mp: hd * r, headDays: hd, rate: r }); }
     else monthCost.set(`${s}|${m}`, { basis: null, cost: null, ot: null, mp: null, headDays: null, rate: null });
   }
+  return { monthCost, salaryOf, provisional };
+}
+
+function payWindowEnd(to: string) {
+  // rates and the B2B split read whole months (to yesterday), whatever `to` is: a mid-month window costs a day as the Overview does
+  const yest = addDays(today(), -1), monthEnd = addDays(addMonths(monthStart(to), 1), -1);
+  return [to, monthEnd < yest ? monthEnd : yest].sort().at(-1)!;
+}
+
+export async function costBase(sites: Site[], from: string, to: string, months: string[]) {
+  const firstMonth = months[0]!;
+  const full = payWindowEnd(to);
+  const [heads, stage, { monthCost, salaryOf, provisional }] = await Promise.all([
+    q<HeadRow>(`select d.day::text as day, sm.warehouse as site, coalesce(fm.department, d.func) as dept, sum(d.heads)::float8 as heads
+       from mp_daily d join mp_site_map sm on sm.site = d.site left join mp_func_map fm on fm.func = d.func
+       where d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2, 3`, [from, to, sites]),
+    q<StageRow>(`select day::text as day, site, stream, event, source, sum(qty)::float8 as qty from wcm_stage_output
+       where day between $1 and $2 and site = any($3::text[]) and event = any($4::text[]) group by 1, 2, 3, 4, 5`,
+      [firstMonth, full, sites, ["shipments", "dispatched", "putaway_lines", "putaway", "audit_move", "ordered"]]), // ordered: UC items' daily row, B2B Marketplace's coverage
+    monthlyPay(sites, months, to),
+  ]);
   const mOf = (d: string) => `${d.slice(0, 7)}-01`;
 
   // B2B and B2C Forward split by each month's workload: items dispatched ÷ units per head (IPP stages at month end), per site; fixed weights where unknown
