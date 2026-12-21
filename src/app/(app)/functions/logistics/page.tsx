@@ -35,7 +35,7 @@ export default async function LogisticsPage({ searchParams }: { searchParams: Pr
   // dispatch categories: several can be picked (comma list); none = all
   const picked = [sp.cat ?? ""].flat().join(",").split(",").filter((x) => cats.includes(x)), cat = picked.length ? picked : null;
   const toggle = (x: string) => { const n = picked.includes(x) ? picked.filter((y) => y !== x) : [...picked, x]; return n.length ? n.join(",") : undefined; };
-  const months = sp.month && all.includes(sp.month) ? [sp.month] : all;
+  const months = sp.month && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(sp.month) ? [sp.month] : all;
   const href = (o: Partial<SP>) => `/functions/logistics?${new URLSearchParams(Object.entries({ cycle: sp.cycle, site, cat: cat?.join(","), month: sp.month, ...o }).filter(([, v]) => v) as [string, string][])}`;
 
   const rvp = await q<{ month: string; partner: string; flow: string; lrs: number | null; boxes: number | null; qty: number | null; amount: number | null; adhoc: number | null; kg: number | null }>(
@@ -74,6 +74,8 @@ export default async function LogisticsPage({ searchParams }: { searchParams: Pr
   return (
     <div className="animate-fade-in">
       {header}
+      {months.length === 1 && !all.includes(months[0]!) &&
+        <p className="mb-3 text-warn">{mon(months[0]!)} · No logistics bills loaded.</p>}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="seg"><span className="seg-label">B2B site</span>{(["Both", "South", "North"] as const).map((s) => <Link scroll={false} key={s} href={href({ site: s })} data-on={site === s} className="seg-item">{s}</Link>)}</div>
         <div className="flex flex-wrap gap-1"><Link scroll={false} href={href({ month: undefined })} className={cn("rounded-md px-2 py-1 text-[12px]", !sp.month ? "bg-ink text-white" : "text-ink-3 ring-1 ring-inset ring-line")}>{[...new Set([all[0], all[all.length - 1]])].map(mon).join(" – ")}</Link>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { FunctionsHeader } from "@/components/functions/FunctionsHeader";
+import { UnitCostStrip } from "@/components/functions/UnitCostStrip";
 import { OverviewTrend, type TrendPoint } from "@/components/functions/OverviewTrend";
 import { n0, n1, Section } from "@/components/aop/processing/bits";
 import { entitledUser } from "@/server/auth/grants";
@@ -80,6 +81,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
 
       {/* 2 · the one table: cost per function and where it was idle */}
       <div className="mb-3"><SimpleTable rows={rows} q={q} /></div>
+      <UnitCostStrip month={range ? `${range.to.slice(0, 7)}-01` : undefined} />
 
       {/* 3 · where to act */}
       {levers.length > 0 && (

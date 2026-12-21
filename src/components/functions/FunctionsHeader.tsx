@@ -1,4 +1,5 @@
 import { OwnerLinks } from "./OwnerCosts";
+import { CostControlNav } from "@/components/aop/AopNav";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button, PageHeader } from "@/components/ui";
@@ -13,10 +14,8 @@ export function FunctionsHeader({ active, q, title, subtitle, owner }: { owner?:
   return (
     <>
       <PageHeader eyebrow="Warehouse functions" title={title} subtitle={subtitle} className="mb-4" />
-      <nav aria-label="Cost Control" className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="seg">
-          <Link href={fnHref(null, q)} scroll={false} data-on={active === "overview" && !owner} aria-current={active === "overview" && !owner ? "page" : undefined} className="seg-item">Overview</Link>
-        </div>
+      <CostControlNav qs={fnHref(null, q).replace(/^\/functions/, "")} />
+      <nav aria-label="Warehouse functions" className="mb-3 flex flex-wrap items-center gap-2">
         <div className="seg">
           {FN_KEYS.map((k) => (
             <Link key={k} href={fnHref(k, q)} scroll={false} data-on={k === active} aria-current={k === active ? "page" : undefined} className="seg-item">{FN[k].label}</Link>
