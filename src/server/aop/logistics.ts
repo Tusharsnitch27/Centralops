@@ -120,7 +120,7 @@ const volumeVendor = (name: string) => (/^movemate/i.test(name) ? "Movemate" : n
 /**
  * Logistics cost → channel, per month. Precedence per month:
  *  (a) rows in aop_cost_alloc (family 'logistics') — the channel-split tab, once imported → 'direct'
- *  (b) each AOP Logistics line (actual → provision → budget) split by that vendor's AWB share across its bucket's channels → 'allocated'
+ *  (b) each AOP Logistics line (booked actual only) split by that vendor's AWB share across its bucket's channels → 'allocated'
  *      (lines whose name names the channel, e.g. "Movemate- Marketplace", go whole → 'direct')
  *  (c) no AWBs for that vendor that month → stays on its AOP bucket (B2C / B2B) as 'pending'
  * units = AWBs (forward + RTO + reverse) of that vendor × channel; cpi = ₹ / AWB.
@@ -128,8 +128,8 @@ const volumeVendor = (name: string) => (/^movemate/i.test(name) ? "Movemate" : n
 export async function logisticsAttribution(months: string[]): Promise<AttributionRow[]> {
   if (!months.length) return [];
   const [lines, vols, alloc, chVols] = await Promise.all([
-    q<{ item: string; bucket: string; period: string; plan: number | null; forecast: number | null; actual: number | null }>(
-      `select i.name as item, s.name as bucket, v.period::text as period, v.plan::float8 as plan, v.forecast::float8 as forecast, v.actual::float8 as actual
+    q<{ item: string; bucket: string; period: string; actual: number | null }>(
+      `select i.name as item, s.name as bucket, v.period::text as period, v.actual::float8 as actual
        from aop_items i join aop_sections s on s.id = i.section_id join aop_sections f on f.id = s.parent_id
        join aop_cycles c on c.id = f.cycle_id and c.status = 'active'
        join aop_period_values v on v.item_id = i.id and v.period = any($1::date[])
@@ -147,13 +147,6 @@ export async function logisticsAttribution(months: string[]): Promise<Attributio
   ]);
   const out: AttributionRow[] = [];
   const cpi = (amount: number, units: number | null) => (units ? amount / units : null);
-  // running month: shipments are month-to-date, so a budget / provision (full-month) figure is scaled to the days elapsed
-  const ist = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-  const mtdShare = (p: string) => {
-    if (p !== `${ist.slice(0, 7)}-01`) return 1;
-    const dim = new Date(Date.UTC(+p.slice(0, 4), +p.slice(5, 7), 0)).getUTCDate();
-    return Math.max(Number(ist.slice(8, 10)) - 1, 1) / dim; // data runs through yesterday
-  };
   for (const p of months) {
     const direct = alloc.filter((a) => a.period === p);
     if (direct.length) {
@@ -176,25 +169,23 @@ export async function logisticsAttribution(months: string[]): Promise<Attributio
       carried.add(k); return n;
     };
     for (const l of lines.filter((x) => x.period === p)) {
-      const [full, which] = l.actual != null ? [l.actual, "actual"] : l.forecast != null ? [l.forecast, "provision"] : [l.plan ?? 0, "budget"];
-      const share = which === "actual" ? 1 : mtdShare(p);
-      const amount = full * share;
-      if (!amount) continue;
+      const amount = l.actual;
+      if (amount == null) continue;
       const allowed = isB2B(l.bucket) ? B2B_CH : B2C_CH;
       const vv = vols.filter((x) => x.period === p && allowed.includes(x.channel) && norm(x.vendor) === norm(volumeVendor(l.item)));
       const base = { period: p, warehouse: "All" as const, family: "logistics" as const, process: l.item };
       const named = namedChannel(l.item);
       if (named) {
         const units = once(volumeVendor(l.item), named, vv.filter((x) => x.channel === named).reduce((a, x) => a + x.n, 0) || null);
-        out.push({ ...base, channel: named, amount, basis: "direct", key: `line names the channel (${which}${share < 1 ? ` · scaled to month-to-date ${Math.round(share * 100)}%` : ""})`, units, cpi: cpi(amount, units) });
+        out.push({ ...base, channel: named, amount, basis: "direct", key: `line names the channel (actual)`, units, cpi: cpi(amount, units) });
         continue;
       }
       const total = vv.reduce((a, x) => a + x.n, 0);
       if (!total) {
-        out.push({ ...base, channel: l.bucket, amount, basis: "pending", key: `no ${l.item} AWBs found — waiting for the channel split (${which}${share < 1 ? ` · scaled to month-to-date ${Math.round(share * 100)}%` : ""})`, units: null, cpi: null });
+        out.push({ ...base, channel: l.bucket, amount, basis: "pending", key: `no ${l.item} AWBs found — waiting for the channel split (actual)`, units: null, cpi: null });
         continue;
       }
-      const key = `${l.item} AWBs: ${vv.map((x) => `${x.channel.replace(/^B2[BC] /, "")} ${Math.round((x.n / total) * 100)}%`).join(" · ")} (${which}${share < 1 ? ` · scaled to month-to-date ${Math.round(share * 100)}%` : ""})`;
+      const key = `${l.item} AWBs: ${vv.map((x) => `${x.channel.replace(/^B2[BC] /, "")} ${Math.round((x.n / total) * 100)}%`).join(" · ")} (actual)`;
       for (const x of vv) {
         const share = amount * (x.n / total);
         // ponytail: forward and reverse AWBs weigh the same; weight by rate card once vendor RVP rates are in the sheet

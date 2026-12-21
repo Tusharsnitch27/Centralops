@@ -23,7 +23,7 @@ export function ChannelTable({ rows }: { rows: AttributionRow[] }) {
     const wU = units(w), lU = sumUnits(l);
     const basis = l.some((r) => r.basis === "pending") ? "pending" : l.some((r) => r.basis === "allocated") ? "allocated" : l.length ? "direct" : null;
     return { ch, w, wAmt, wU, lAmt, lU, basis, keys: [...new Set(l.map((r) => r.key))].join(" · "), procs: w.filter((r) => r.process).map((r) => ({ label: r.process, value: r.amount })) };
-  }).filter((d) => d.wAmt || d.lAmt);
+  }).filter((d) => d.w.length || d.basis);
   // Shared (storage & handling) is carried by every item processed, not by the inventory-capacity line
   const items = data.filter((d) => d.ch !== "Shared").reduce((a, d) => a + (d.wU ?? 0), 0) || null;
   for (const d of data) if (d.ch === "Shared") d.wU = items;
@@ -31,7 +31,7 @@ export function ChannelTable({ rows }: { rows: AttributionRow[] }) {
   return (
     <div className="overflow-x-auto">
       <table className="table-base min-w-[1040px]">
-        <thead><tr><th>Channel</th><th>Warehouse ₹ (by process)</th><th className="text-right">Units</th><th className="text-right">WH CPI</th><th className="text-right">Logistics ₹</th><th className="text-right">Shipments</th><th className="text-right">₹ / shipment</th><th className="text-right" title="(warehouse ₹ + logistics ₹) ÷ items">Total ₹ / item</th></tr></thead>
+        <thead><tr><th>Channel</th><th>Warehouse ₹ (by process)</th><th className="text-right">Units</th><th className="text-right">WH CPI</th><th className="text-right">Logistics ₹</th><th className="text-right">Shipments</th><th className="text-right">₹ / attributed AWB</th><th className="text-right" title="(warehouse ₹ + logistics ₹) ÷ items">Total ₹ / item</th></tr></thead>
         <tbody>
           {data.map((d) => {
             const wc = d.wU ? d.wAmt / d.wU : null, lc = d.lU ? d.lAmt / d.lU : null;
@@ -42,15 +42,15 @@ export function ChannelTable({ rows }: { rows: AttributionRow[] }) {
                 <td className="text-right tabular text-ink-3">{n0(d.wU)}</td>
                 <td className="text-right tabular">{cpi(wc)}</td>
                 <td className="text-right tabular">
-                  {d.basis === "pending" ? "—" : inr(d.lAmt || null)}
+                  {d.basis === "pending" ? "—" : d.basis ? inr(d.lAmt) : "not booked"}
                 </td>
                 <td className="text-right tabular text-ink-3">{n0(d.lU)}</td>
                 <td className="text-right tabular">{d.basis === "pending" ? "—" : cpi(lc)}</td>
-                <td className="text-right font-semibold tabular">{d.wU ? cpi((d.wAmt + (d.basis === "pending" ? 0 : d.lAmt)) / d.wU) : d.basis === "pending" ? "—" : cpi(lc)}</td>
+                <td className="text-right font-semibold tabular">{d.wU && d.basis && d.basis !== "pending" ? cpi((d.wAmt + d.lAmt) / d.wU) : "—"}</td>
               </tr>
             );
           })}
-          <tr className="bg-subtle/70 font-semibold"><td>Total</td><td className="tabular">{inr(totW)}</td><td /><td /><td className="text-right tabular">{inr(totL || null)}</td><td /><td /><td /></tr>
+          <tr className="bg-subtle/70 font-semibold"><td>Total</td><td className="tabular">{inr(totW)}</td><td /><td /><td className="text-right tabular">{data.some((d) => d.basis) ? inr(totL) : "not booked"}</td><td /><td /><td /></tr>
         </tbody>
       </table>
     </div>

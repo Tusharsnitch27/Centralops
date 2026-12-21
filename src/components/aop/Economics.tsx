@@ -18,7 +18,7 @@ export function Economics({ months, rows }: { months: string[]; rows: Attributio
     }
     const units = [...byCh.values()].reduce((a, v) => a + v, 0);
     const pendingAmt = rs.filter((r) => r.basis === "pending").reduce((a, r) => a + r.amount, 0), mapped = amt - pendingAmt;
-    return { amt, mapped, units, cpi: units ? mapped / units : null, pending: pendingAmt > 0, pendingAmt };
+    return { booked: rs.length > 0, amt, mapped, units, cpi: units ? mapped / units : null, pending: pendingAmt > 0, pendingAmt };
   };
   return (
     <div className="overflow-x-auto">
@@ -30,9 +30,9 @@ export function Economics({ months, rows }: { months: string[]; rows: Attributio
             <tr key={p}>
               <td className="font-medium">{monLabel(p)}</td>
               <td className="text-right tabular">{inr(w.amt || null)}</td><td className="text-right tabular text-ink-3">{w.units ? new Intl.NumberFormat("en-IN").format(Math.round(w.units)) : "—"}</td><td className="text-right tabular">{cpi(w.cpi)}</td>
-              <td className="text-right tabular">{inr(l.amt || null)}</td>
+              <td className="text-right tabular">{l.booked ? inr(l.amt) : "not booked"}</td>
               <td className="text-right tabular text-ink-3">{l.units ? new Intl.NumberFormat("en-IN").format(Math.round(l.units)) : "—"}</td><td className="text-right tabular">{cpi(l.cpi)}</td>
-              <td className="text-right font-semibold tabular">{w.units ? cpi((w.amt + l.mapped) / w.units) : "—"}</td>
+              <td className="text-right font-semibold tabular">{w.units && l.booked && !l.pending ? cpi((w.amt + l.mapped) / w.units) : "—"}</td>
             </tr>
           );
         })}</tbody>
