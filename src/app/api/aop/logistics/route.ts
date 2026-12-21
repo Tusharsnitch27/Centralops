@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { canManage, getUser } from "@/server/auth";
 import { loadLogistics } from "@/server/aop/lgImport";
 
-// Logistics working-file upload: POST multipart (kind = b2c | b2b, file) → replaces that dataset. Admins / PMs only.
+// Logistics working-file upload: POST multipart (kind, file) → replaces included months. Admins / PMs only.
 const deny = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 
 export async function POST(req: Request) {
@@ -18,7 +18,8 @@ export async function POST(req: Request) {
   if (file.size > 25 * 1024 * 1024) return deny("File is larger than 25 MB");
   try {
     const r = await loadLogistics(u.id, kind, file.name, await file.arrayBuffer());
-    revalidatePath("/aop/logistics");
+    revalidatePath("/aop", "layout");
+    revalidatePath("/functions", "layout");
     return NextResponse.json(r);
   } catch (e) {
     return deny(`Couldn't load that file: ${e instanceof Error ? e.message : "unknown error"}`);
