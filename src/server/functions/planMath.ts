@@ -33,21 +33,33 @@ export function poolExcess(members: { heads: number | null; needed: number | nul
   return own.map((x) => (x == null ? null : raw ? (pooled * x) / raw : 0));
 }
 
-/**
- * The simple cross-functional row (Malhar, 9 Dec 2026), one function over a window, from its day-on-day cells. A day counts when actual heads,
- * needed heads, plan heads and cost are all known, so every column is on the same days:
- *  plan heads = projected volume ÷ norm + crew, needed heads = actual volume ÷ norm + crew, actual = present; heads are averages a day.
- *  excess heads = the pooled excess (poolExcess) averaged a day; idle ₹ = Σ excess × that day's ₹ per head-day, so idle ₹ = excess heads ×
- *  days × rate; ₹ per unit = Σ cost ÷ Σ actual volume.
- */
-export type SimpleDay = { heads: number | null; neededHeads: number | null; planHeads: number | null; txn: number | null; projected: number | null; cost: number | null; excessHeads: number | null; idleCost: number | null };
-export function simpleRow(cells: SimpleDay[]) {
-  const ok = cells.filter((c) => c.heads != null && c.neededHeads != null && c.planHeads != null && c.cost != null);
-  const sum = (f: (c: SimpleDay) => number | null) => ok.reduce((a, c) => a + (f(c) ?? 0), 0);
-  const avg = (f: (c: SimpleDay) => number | null) => (ok.length ? sum(f) / ok.length : null);
-  const actualVol = ok.length ? sum((c) => c.txn) : null, cost = ok.length ? sum((c) => c.cost) : null;
-  return { days: ok.length, projected: ok.length ? sum((c) => c.projected) : null, actual: actualVol, planHeads: avg((c) => c.planHeads), neededHeads: avg((c) => c.neededHeads),
-    actualHeads: avg((c) => c.heads), excessHeads: avg((c) => c.excessHeads), idleCost: ok.length ? sum((c) => c.idleCost) : null, cost, perUnit: cost == null || !actualVol ? null : cost / actualVol };
+import { perTxn, sumAll, sumKnown } from "./overviewMath.ts";
+import type { DodCell } from "./dayOnDay";
+
+/** Attendance and output determine coverage. A missing projection only affects the plan. */
+export function simpleRow(cells: DodCell[]) {
+  const ok = cells.filter(c => c.heads != null && c.cost != null && c.txn != null);
+  const sum = (key: keyof DodCell) => sumAll(ok.map(c => c[key]));
+  const avg = (key: keyof DodCell) => {
+    const total = sum(key);
+    return total == null ? null : total / ok.length;
+  };
+  const cost = sum("cost"), actual = sum("txn");
+  return {
+    days: ok.length, actual, cost, perUnit: perTxn(cost, actual), neededCost: sum("neededCost"),
+    planHeads: avg("planHeads"), neededHeads: avg("neededHeads"), actualHeads: avg("heads"),
+    excessHeads: avg("excessHeads"), idleCost: sum("idleCost"),
+  };
+}
+
+export function rowTotals(rows: ReturnType<typeof simpleRow>[]) {
+  const sum = (key: keyof ReturnType<typeof simpleRow>) => sumKnown(rows.map(row => row[key])).sum;
+  const cost = sum("cost"), actual = sum("actual");
+  return {
+    cost, actual, perUnit: perTxn(cost, actual), idleCost: sum("idleCost"),
+    actualHeads: sum("actualHeads"), excessHeads: sum("excessHeads"),
+    neededHeads: sum("neededHeads"), planHeads: sum("planHeads"),
+  };
 }
 
 /** Both = South + North; any site missing makes it missing. */

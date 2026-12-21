@@ -5,6 +5,8 @@ import { FunctionPanel, type FnChartPoint } from "@/components/aop/functions/Fun
 import { n0, Section } from "@/components/aop/processing/bits";
 import { entitledUser } from "@/server/auth/grants";
 import { NoAccess } from "@/components/ui";
+import { dayOnDay } from "@/server/functions/dayOnDay";
+import { simpleRow } from "@/server/functions/planMath";
 import { FN } from "@/server/functions/sources";
 import { fnWindow, functionView } from "@/server/functions/view";
 import { splitByShare } from "@/server/functions/math";
@@ -39,8 +41,9 @@ export default async function FunctionPage({ params, searchParams }: { params: P
   const range = mode === "day" ? dayRange(sp.from, sp.to) : undefined, win = fnWindow(mode, range);
   // By category needs only the window's months, so it starts with functionView instead of after it
   const wm = fnWindow("month").months; // month-view table: heads and ₹ are the month points
-  const [view, cats, otypes] = await Promise.all([functionView(fn, site, mode, range), categoryView(fn, site, win.months),
-    mode === "month" ? orderTypeView(fn, site, wm) : Promise.resolve(null)]);
+  const [view, cats, otypes, daily] = await Promise.all([functionView(fn, site, mode, range), categoryView(fn, site, win.months),
+    mode === "month" ? orderTypeView(fn, site, wm) : Promise.resolve(null), dayOnDay(site, win.from, win.to)]);
+  const team = simpleRow(daily.days.map(day => daily.rows[day]![fn]));
   const href = (o: { scenario?: string }) => fnHref(fn, { ...q, ...o });
 
   const label = (key: string) => (mode === "day" ? fmtDate(key) : fmtMonth(key));
@@ -55,6 +58,14 @@ export default async function FunctionPage({ params, searchParams }: { params: P
       <FunctionsHeader active={fn} q={q} title={FN[fn].label}
         subtitle={mode === "day" ? `${fmtDate(win.from)} to ${fmtDate(win.to)}` : "Financial year to date"} />
 
+      <div className="mb-3 grid gap-3 sm:grid-cols-3">
+        {[["Team cost", team.cost], ["Work needed", team.neededCost], ["Extra staffing cost", team.idleCost]].map(([label, amount]) =>
+          <div key={label} className="card p-4"><div className="text-ink-3">{label}</div><strong className="text-2xl">{inr(amount as number | null)}</strong></div>)}
+      </div>
+      <p className="mb-3 text-ink-3">{team.days} of {daily.days.length} days covered. Extra staffing counts each day separately after sharing staff across channels. Payroll estimates apply where payroll is pending.</p>
+      {fn === "b2b_retail" && <p className="mb-3 text-warn">Retail owner and Malhar to confirm the rulebook plan and daily target. Only people present above the work needed count as extra.</p>}
+      <details open={rulebook}>
+      <summary className="cursor-pointer py-3 font-medium">How these are counted</summary>
       <div className="card mb-3 px-4 py-3">
         <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads={mode === "day" ? "Heads on the floor" : "Heads on roll"}
           received={moved ? "Store orders on rulebook days" : RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} />
@@ -73,7 +84,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
       </div>
 
       <div className="space-y-3">
-        <Section open title="Where the extra cost comes from" sub="Actual cost against cost at needed heads, by cause"
+        <Section open title="Net staffing difference · short days offset extra days" sub="Actual cost against cost at needed heads, by cause"
           summary={<GapNet parts={view.manpowerGap} />}>
           <GapTable title="Manpower" parts={view.manpowerGap} />
           {view.logisticsGap && <GapTable title="Freight" parts={view.logisticsGap} />}
@@ -84,6 +95,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
         {otypes && <OrderTypes items={otypes} points={view.points} />}
         <Section title="How these are counted"><Definitions /></Section>
       </div>
+      </details>
     </div>
   );
 }
@@ -190,7 +202,7 @@ function Categories({ c, fn }: { c: CategoryView; fn: FnKey }) {
       )}
       {c.courier && (
         <table className="table-base">
-          <thead><tr><th>Courier ₹ per forward shipment · by what the package holds</th>{c.courier.months.map((m) => <th key={m} className="text-right">{fmtMonth(m)}</th>)}</tr></thead>
+          <thead><tr><th>Package mix · pre-tax ₹ per billed forward AWB</th>{c.courier.months.map((m) => <th key={m} className="text-right">{fmtMonth(m)}</th>)}</tr></thead>
           <tbody>
             {c.courier.rows.map((r) => (
               <tr key={r.grp}><td>{r.grp}{r.grp === "Winterwear" && <span className="ml-2 text-[11px] text-ink-4">apparel, for comparison</span>}</td>
@@ -303,7 +315,7 @@ function CostPointers({ fn, p, prepack }: { fn: FnKey; p: Pointers; prepack: str
 function Definitions() {
   return (
     <ul className="list-disc space-y-1 py-3 pl-9 pr-4 text-[12.5px] text-ink-2">
-      <li>Extra cost: actual cost minus cost at needed heads, by cause. A minus is a saving.</li>
+      <li>Net difference uses actual minus needed across the period. A minus is a saving.</li>
       <li>Ad-hoc ₹ is taken out of "Output per head against the norm".</li>
       <li>Heads to hold an SLA: the smallest steady team that clears the oldest work first and gets 95 % of units within the SLA. A longer SLA spreads the peaks, so fewer heads.</li>
       <li>By category: share of units put away (inwards, returns) or dispatched. Long tail is non-apparel.</li>

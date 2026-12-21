@@ -52,6 +52,8 @@ assert.equal(zoneClass("South", "WEST"), "eastwest");
 assert.equal(zoneClass("North", "EXCLUDED"), "unmapped");
 // West in a month: North ₹14/unit for 1,000 units, South ₹10/unit for 500 → South is the ideal; extra = 1,000 × ₹4
 assert.deepEqual(dearerWh({ North: 14, South: 10 }, { North: 1000, South: 500 }), { cheaper: "South", units: 1000, rupees: 4000 });
+assert.equal(dearerWh({ North: 10, South: 10 }, { North: 20, South: 40 }).units, 0);
+assert.equal(dearerWh({ North: 9, South: 11 }, { North: 20, South: 40 }).rupees, 80);
 assert.equal(dearerWh({ North: null, South: 10 }, { North: 1000, South: 500 }), null);
 // A: apparel ₹80/ship, 10 shoes at ₹200 → +₹1,200; B: no apparel → its 5 shoes unpriced; winterwear is not long tail
 assert.deepEqual(longTailPremium([{ courier: "A", grp: "Apparel only", ships: 100, cost: 8000 }, { courier: "A", grp: "Shoes", ships: 10, cost: 2000 },
@@ -480,15 +482,21 @@ console.log("functions rulebook scenario OK");
 
 // Simple view: excess = actual − needed (actual volume at the norm), never below 0; idle ₹ = excess × ₹ per head-day; same days for every column
 {
-  const { excessHeads, poolExcess, simpleRow } = await import("../src/server/functions/planMath.ts");
+  const { excessHeads, poolExcess, simpleRow, rowTotals } = await import("../src/server/functions/planMath.ts");
   assert.equal(excessHeads(12, 9), 3);
   assert.equal(excessHeads(8, 9), 0);                                  // short-staffed: no excess, never a minus
   assert.equal(excessHeads(null, 9), null);
-  // day 1: projected 1,200, handled 900 at 100/head → plan 12, needed 9, present 12 → 3 excess × ₹1,000; day 2: on plan, 1 excess; day 3: no projection, left out
+  // day 1: projected 1,200, handled 900 at 100/head → plan 12, needed 9, present 12 → 3 excess × ₹1,000; day 2: on plan, 1 excess; day 3: missing plan still has measured output
   const d = (projected, txn, heads, rate = 1000) => ({ projected, txn, heads, planHeads: projected == null ? null : projected / 100, neededHeads: txn / 100,
-    cost: heads * rate, excessHeads: excessHeads(heads, txn / 100), idleCost: excessHeads(heads, txn / 100) * rate });
+    cost: heads * rate, neededCost: txn / 100 * rate, excessHeads: excessHeads(heads, txn / 100), idleCost: excessHeads(heads, txn / 100) * rate });
   const r = simpleRow([d(1200, 900, 12), d(1000, 1000, 11), d(null, 500, 9)]);
-  assert.deepEqual(r, { days: 2, projected: 2200, actual: 1900, planHeads: 11, neededHeads: 9.5, actualHeads: 11.5, excessHeads: 2, idleCost: 4000, cost: 23000, perUnit: 23000 / 1900 });
+  assert.deepEqual(r, { days: 3, actual: 2400, planHeads: null, neededHeads: 8, actualHeads: 32 / 3, excessHeads: 8 / 3, idleCost: 8000, cost: 32000, neededCost: 24000, perUnit: 32000 / 2400 });
+  const support = simpleRow([{ ...d(null, 100, 2), excessHeads: null, idleCost: null, neededHeads: null, neededCost: null }]);
+  assert.equal(rowTotals([r, support]).cost, 34000);
+  assert.equal(rowTotals([r, support]).perUnit, 34000 / 2500);
+  assert.equal(rowTotals([r, support]).idleCost, 8000);
+  assert.equal(rowTotals([simpleRow([])]).cost, null);
+  assert.equal(simpleRow([d(100, 100, 2), d(100, 100, 0)]).idleCost, 1000);
   assert.equal(r.idleCost, r.excessHeads * r.days * 1000);             // fixture: idle cost = excess heads × days × rate, one basis
   assert.equal(simpleRow([]).perUnit, null);
 

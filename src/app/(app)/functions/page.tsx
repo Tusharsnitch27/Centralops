@@ -9,7 +9,7 @@ import { FN_LABEL, functionsOverview, ROWS, type Agg, type Basis, type Key, type
 import { OVERVIEW_FN, SUPPORT_TXN, sumAll } from "@/server/functions/overviewMath";
 import { savingsLevers } from "@/server/functions/levers";
 import { dayOnDay, type DodData } from "@/server/functions/dayOnDay";
-import { simpleRow } from "@/server/functions/planMath";
+import { simpleRow, rowTotals } from "@/server/functions/planMath";
 import { fnWindow } from "@/server/functions/view";
 import { DayOnDay, parseDod } from "@/components/functions/DayOnDay";
 import type { FnKey } from "@/server/functions/types";
@@ -44,18 +44,20 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
   const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to };
   const dod = parseDod(sp.dod), dq = { ...q, dod: sp.dod };
   const win = fnWindow(mode, range);
-  const [view, daily, levers] = await Promise.all([functionsOverview(site, mode, range), dayOnDay(site, win.from, win.to), savingsLevers(site)]); // Where to save: last full month, in either view
+  const [view, daily] = await Promise.all([functionsOverview(site, mode, range), dayOnDay(site, win.from, win.to)]);
   const dodData = range ? daily : null;
   const simple = (Object.keys(OVERVIEW_FN) as FnKey[]).map((fn) => ({ fn, ...simpleRow(daily.days.map((x) => daily.rows[x]![fn])) }));
+  const levers = await savingsLevers(site, mode, range, simple);
+  const rows = [...simple, { fn: "support" as const, ...simpleRow(daily.days.map(x => daily.rows[x]!.support)) }];
+  const total = rowTotals(rows);
   const plan = dodData ? planLine(dodData) : null;
   const label = (k: string) => (mode === "day" ? fmtDate(k) : fmtMonth(`${k}-01`));
   const partial = (a: Agg) => a.days < a.of;
   const trend: TrendPoint[] = view.periods.map((p) => ({ label: label(p.key) + (mode === "month" && p.key === view.mtd ? " MTD" : ""), txn: p.cells.total.txn, heads: p.cells.total.heads,
     partial: partial(p.cells.total) || (mode === "month" && p.key === view.mtd), perTxn: p.cells.total.perTxn }));
-  const w = view.window, span = mode === "day" ? `${fmtDate(view.from)} – ${fmtDate(view.to)}` : "financial year to date";
-  const sumF = (f: (r: Simple) => number | null) => (simple.some((r) => f(r) != null) ? simple.reduce((a, r) => a + (f(r) ?? 0), 0) : null);
-  const heads3 = { plan: sumF((r) => r.planHeads), needed: sumF((r) => r.neededHeads), actual: sumF((r) => r.actualHeads), excess: sumF((r) => r.excessHeads), idle: sumF((r) => r.idleCost) };
-
+  const span = mode === "day" ? `${fmtDate(view.from)} – ${fmtDate(view.to)}` : "financial year to date";
+  const minDays = Math.min(...rows.map(row => row.days));
+  const estimates = view.months.some(m => m.basis === "calculated");
   return (
     <div className="animate-fade-in">
       <FunctionsHeader active="overview" q={dq} title="Cost Control"
@@ -63,25 +65,25 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
 
       {/* 1 · three numbers: what it cost, what was idle, what a unit costs */}
       <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Tile label="Manpower cost" value={inr(w.total.cost)} foot={`${span} · ${w.total.days} of ${w.total.of} days covered`} tone={partial(w.total) ? "warn" : undefined}
+        <Tile label="Manpower cost" value={inr(total.cost)} foot={`${span} · ${estimates ? "includes estimates" : "covered days"}`} tone={minDays < daily.days.length ? "warn" : undefined}
           hint="WH payroll sheet where booked, else salary calculation. Days with attendance and the items feed." />
-        <Tile label="Idle cost" value={inr(heads3.idle)} foot={`${hc(heads3.excess)} heads a day more than the volume needed`} tone={(heads3.idle ?? 0) > 0 ? "bad" : undefined}
+        <Tile label="Extra staffing cost" value={inr(total.idleCost)} foot={`${hc(total.excessHeads)} heads a day more than the volume needed`} tone={(total.idleCost ?? 0) > 0 ? "bad" : undefined}
           hint="Heads present beyond what the day's actual volume needed, × ₹ per head-day. The seven functions." />
-        <Tile label="Cost per item handled" value={rs(w.total.perTxn)} foot={`${n0(w.total.txn)} items handled`}
+        <Tile label="Cost per item handled" value={rs(total.perUnit)} foot={`${n0(total.actual)} items handled`}
           hint="Manpower cost ÷ items handled (put away, dispatched, moved in audits), same covered days." />
       </div>
 
       {/* 2 · the one table: cost per function and where it was idle */}
-      <div className="mb-3"><SimpleTable rows={simple} q={q} /></div>
+      <div className="mb-3"><SimpleTable rows={rows} q={q} /></div>
 
       {/* 3 · where to act */}
       {levers.length > 0 && (
         <div className="mb-3">
-          <Section open title="Where to save" sub="Last full month, biggest first">
+          <Section open title="Where to save" sub={`${span} · estimates can overlap. Monthly billing comparisons require whole months.`}>
             <table className="w-full text-[12.5px]">
-              <thead><tr className="border-b border-line text-left text-ink-3"><th className="px-4 py-2 font-medium">Lever</th><th className="px-4 py-2 text-right font-medium">₹ a month</th><th className="px-4 py-2 font-medium">Function</th></tr></thead>
+              <thead><tr className="border-b border-line text-left text-ink-3"><th className="px-4 py-2 font-medium">Lever</th><th className="px-4 py-2 text-right font-medium">₹ in period</th><th className="px-4 py-2 font-medium">Function</th></tr></thead>
               <tbody>{levers.map((l) => (
-                <tr key={l.label} className="border-b border-line last:border-0">
+                <tr key={l.fn + l.label} className="border-b border-line last:border-0">
                   <td className="px-4 py-2">{l.label}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{l.rupees == null ? "—" : inr(l.rupees)}</td>
                   <td className="px-4 py-2"><Link href={fnHref(l.fn, q)} className="hover:text-accent-ink">{FN_LABEL(l.fn)}</Link>{l.note && <span className="text-ink-3"> · {l.note}</span>}</td>
@@ -103,6 +105,7 @@ export default async function FunctionsOverviewPage({ searchParams }: { searchPa
         </Section>
         <div id="by-function"><FunctionTable d={view} q={q} /></div>
         <Section title="How these are counted">
+          {view.gaps.map(note => <p className="px-4 pt-2 text-xs" key={note}>{note}</p>)}
           <Definitions />
         </Section>
       </div>
@@ -122,23 +125,24 @@ function Tile({ label, value, foot, hint, tone }: { label: string; value: string
 
 const Cov = ({ a }: { a: Agg }) => <span className={cn("tabular", a.days < a.of ? "text-warn" : "text-ink-3")}>{a.days < a.of ? `${a.days} / ${a.of} days` : "full"}</span>;
 
-type Simple = ReturnType<typeof simpleRow> & { fn: FnKey };
+type Simple = ReturnType<typeof simpleRow> & { fn: FnKey | "support" };
 /** The one table: per function, what it cost, heads it needed for the volume that came against heads present, and the idle cost — biggest idle first. */
 function SimpleTable({ rows, q }: { rows: Simple[]; q: Parameters<typeof fnHref>[1] }) {
   const sorted = [...rows].sort((a, b) => (b.idleCost ?? -1) - (a.idleCost ?? -1));
-  const tot = (f: (r: Simple) => number | null) => rows.reduce((a, r) => a + (f(r) ?? 0), 0);
-  const cost = tot((r) => r.cost), vol = tot((r) => r.actual), idle = tot((r) => r.idleCost);
+  const total = rowTotals(rows);
+  const { cost, idleCost: idle } = total;
   const share = (r: Simple) => (r.idleCost != null && r.cost ? r.idleCost / r.cost : null);
   return (
-    <Section open title="By function" sub="Heads a day · cost and idle cost over the days counted · biggest idle cost first">
+    <Section open title="By function" sub="Daily averages and costs over covered days · totals include available figures">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[860px]">
           <thead><tr><th>Function</th>
             <th className="text-right" title="Heads the projection asked for: projected volume ÷ units per head + minimum crew">Plan heads</th>
             <th className="text-right" title="Heads the volume that came needed: actual volume ÷ units per head + minimum crew">Needed heads</th>
             <th className="text-right">Actual heads</th>
+            <th className="text-right">Extra heads</th>
             <th className="text-right">Manpower cost</th>
-            <th className="text-right" title="Actual heads beyond needed × ₹ per head-day">Idle cost</th>
+            <th className="text-right" title="Actual heads beyond needed × ₹ per head-day">Extra staffing cost</th>
             <th className="text-right">Idle share</th>
             <th className="text-right">₹ per unit</th></tr></thead>
           <tbody>
@@ -146,10 +150,11 @@ function SimpleTable({ rows, q }: { rows: Simple[]; q: Parameters<typeof fnHref>
               const sh = share(r);
               return (
                 <tr key={r.fn}>
-                  <td><Link href={fnHref(r.fn, q)} className="group inline-flex items-center gap-1 font-medium text-ink hover:text-accent-ink">{FN_LABEL(r.fn)}<ChevronRight size={13} className="text-ink-4 group-hover:text-accent-ink" /></Link></td>
+                  <td>{r.fn === "support" ? FN_LABEL(r.fn) : <Link href={fnHref(r.fn, q)} className="group inline-flex items-center gap-1 font-medium text-ink hover:text-accent-ink">{FN_LABEL(r.fn)}<ChevronRight size={13} className="text-ink-4 group-hover:text-accent-ink" /></Link>}<span className="ml-2 text-xs text-ink-3">{r.days} days</span></td>
                   <td className="text-right tabular text-ink-3">{hc(r.planHeads)}</td>
                   <td className="text-right tabular">{hc(r.neededHeads)}</td>
                   <td className={cn("text-right tabular", r.actualHeads != null && r.neededHeads != null && r.actualHeads > r.neededHeads && "font-medium text-bad")}>{hc(r.actualHeads)}</td>
+                  <td className="text-right tabular">{hc(r.excessHeads)}</td>
                   <td className="text-right tabular">{inr(r.cost)}</td>
                   <td className={cn("text-right tabular", (r.idleCost ?? 0) > 0 && "font-medium text-bad")}>{inr(r.idleCost)}</td>
                   <td className="text-right tabular text-ink-3">{sh == null ? "—" : `${Math.round(100 * sh)} %`}</td>
@@ -159,16 +164,16 @@ function SimpleTable({ rows, q }: { rows: Simple[]; q: Parameters<typeof fnHref>
             })}
             <tr className="font-medium">
               <td>Total</td>
-              <td className="text-right tabular text-ink-3">{hc(tot((r) => r.planHeads))}</td><td className="text-right tabular">{hc(tot((r) => r.neededHeads))}</td>
-              <td className="text-right tabular">{hc(tot((r) => r.actualHeads))}</td><td className="text-right tabular">{inr(cost)}</td>
-              <td className="text-right tabular text-bad">{inr(idle)}</td><td className="text-right tabular text-ink-3">{cost ? `${Math.round((100 * idle) / cost)} %` : "—"}</td>
-              <td className="text-right tabular">{rs(vol ? cost / vol : null)}</td>
+              <td className="text-right tabular text-ink-3">{hc(total.planHeads)}</td><td className="text-right tabular">{hc(total.neededHeads)}</td>
+              <td className="text-right tabular">{hc(total.actualHeads)}</td><td className="text-right tabular">{hc(total.excessHeads)}</td><td className="text-right tabular">{inr(cost)}</td>
+              <td className="text-right tabular text-bad">{inr(idle)}</td><td className="text-right tabular text-ink-3">{cost && idle != null ? `${Math.round((100 * idle) / cost)} %` : "—"}</td>
+              <td className="text-right tabular">{rs(total.perUnit)}</td>
             </tr>
           </tbody>
         </table>
       </div>
       <p className="border-t border-line px-4 py-2.5 text-[12px] text-ink-3">
-        Plan heads come from the projection; needed heads from the volume that actually came. Idle cost is heads present beyond needed, × ₹ per head-day. Support teams are not included. Open a function to see why.
+        Plan uses projected volume. Needed uses work completed. Extra heads count daily surplus after sharing staff across channels at each site. Support has no staffing target. A dash means unavailable.
       </p>
     </Section>
   );

@@ -172,7 +172,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   if (fn === "b2b_retail" && (lastOrder == null || lastOrder < to)) grey.push(lastOrder == null ? "No store orders are loaded yet, so received is blank." : `Store orders are loaded only to ${fmtDate(lastOrder, { year: true })}, so received is blank after it.`);
   if (fallback) grey.push(`On ${fallback} site-days the WAM feed has no inward, so received is the PO quantity received, dated by the PO's last update, and issues are unknown.`);
   const noProj = months.flatMap((m) => sites.filter((s) => !rows.some((r) => r.site === s && mk(r.day) === mk(m) && r.projected != null)).map((s) => `${s}|${mk(m)}`));
-  if (noProj.length) grey.push(`No daily projection is loaded for ${spans(noProj, sites)}, so needed heads are blank there.`);
+  if (noProj.length) grey.push(`No daily projection is loaded for ${spans(noProj, sites)}, so plan heads are blank there.`);
   const noNorm = months.flatMap((m) => sites.filter((s) => !n.uph[`${s}|${mk(m)}`]).map((s) => `${s}|${mk(m)}`)).filter((x) => !noProj.includes(x)); // one line per blank
   if (noNorm.length) grey.push(`There is no productivity norm for ${spans(noNorm, sites)}, so needed heads are blank there.`);
   if (mode === "day") { const d = new Set(win.filter((r) => r.presentHeads == null).map((r) => r.day)).size; if (d) grey.push(`Attendance is missing on ${d} of the ${new Set(win.map((r) => r.day)).size} days, so actual heads and cost are blank on those days.`); }
@@ -257,11 +257,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
     const d = scenarioDelta(paired.map(([a, b]) => ({ asIsCost: a.planCost!, cost: b.planCost! })), czParts, units);
     scenario = { points: pointsOf(mode, retimed, n, from, to), needed, ...d, freightMissing };
     logisticsGap = [
-      { cause: "cross_zone", rupees: cz.rupees, note: cz.crossUnits == null ? "no LR file for these months" : cz.rupees == null ? `${n0(cz.crossUnits)} units sent to stores in the other warehouse's zone`
-        : `${n0(cz.crossUnits)} units sent to stores in the other warehouse's zone cost ₹${n0(Math.abs(cz.rupees))} ${cz.rupees >= 0 ? "more" : "less"} than the home lanes` },
-      { cause: "dearer_wh", rupees: cz.eastWest.rupees, note: cz.crossUnits == null ? "no LR file for these months" : cz.eastWest.rupees == null ? "no month has both warehouses' lanes to compare"
-        : `${n0(cz.eastWest.units)} units to East / West stores went from the warehouse whose lane cost more that month` },
-      { cause: "other", rupees: null, note: "there is no needed retail freight to set the rest against" },
+      { cause: "cross_zone", rupees: d.deltaFreight, note: "North to South, South to North and the dearer route to East or West. Negative amounts mean lower freight." },
     ];
     const out = reNeed.filter((p, i) => p.planCost == null || asIs[i]!.planCost == null).map((p) => p.key);
     if (!paired.length) grey.push("The rulebook scenario is blank: no period here has store orders with a norm and salary.");
@@ -273,9 +269,9 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
     if (freightMissing) grey.push(`The rulebook scenario's freight part and total are blank: there is no cross-zone freight for ${freightMissing}.`);
     const unjudged = orders.filter((o) => o.sla == null && o.day >= from && o.day <= to).reduce((a, o) => a + o.qty, 0);
     if (unjudged) grey.push(`${n0(unjudged)} store-order units have no rulebook placement flag, so the rulebook scenario leaves them on their day and "Ordered in rulebook window" leaves them out.`);
-    if (mode === "day" && cz.rupees != null) grey.push("Cross-zone freight in the freight gap covers the whole months shown; the scenario's saving takes the shown days' share by units.");
+    if (mode === "day") grey.push("Cross-zone freight uses each month’s share of units processed on the days compared.");
     const lm = (x: number) => `${inr(Math.abs(x))} ${x >= 0 ? "less" : "more"}`;
-    if (d.deltaManpower != null) summary.splice(3, 0, `Staffing sized to the store-order peak would cost ${lm(d.deltaManpower)} if stores ordered on their rulebook days${d.manpowerPerUnit == null ? "" : ` (₹${Math.abs(d.manpowerPerUnit).toFixed(2)} per unit)`}${d.deltaFreight == null ? "" : `; shipping from the home-zone warehouse would cost ${lm(d.deltaFreight)} in freight`}.`);
+    if (d.deltaManpower != null) summary.splice(3, 0, `Staffing sized to the store-order peak would cost ${lm(d.deltaManpower)} if stores ordered on their rulebook days${d.manpowerPerUnit == null ? "" : ` (₹${Math.abs(d.manpowerPerUnit).toFixed(2)} per unit)`}${d.deltaFreight == null ? "" : `; using the preferred warehouse would cost ${lm(d.deltaFreight)} in freight`}.`);
   }
   // what explains the gap: each ad-hoc task's ₹ against its site-month's gap left after plan and volume (output per head + ad-hoc)
   const seg = new Map(segs.map((x) => [x.key, x.parts]));

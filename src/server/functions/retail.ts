@@ -38,32 +38,32 @@ const RETAIL = ["Retail B2B", "Dedicated Lane", "NSO FTL", "NSO PTL", "Own vehic
  * Cross-zone freight (North site → SOUTH-zone store, South site → NORTH-zone store), per (month, site, zone) lane from the LR file:
  * rupees = Σ cross qty × (lane ₹/unit − home lane ₹/unit), home lane = the other site to the same zone, ₹/unit = Σ freight ÷ Σ qty.
  * Store zone = lg_zone (migration 094: the spine's zone by normalised store key, with Malhar's overrides). East / West stores have no home
- * site: eastWest = units shipped from the dearer site that month × the lane gap to the cheaper one (dearerWh), kept apart from cross-zone. Months with no LR file and lanes with no home rate are left out and named in
- * `unpriced`; byMonth: each month's ₹ (null when not priced). All three are null when no month has an LR file; rupees is also null when no cross lane has a rate.
+ * site: eastWest = units shipped from the dearer site that month × the lane gap to the cheaper one (dearerWh). Counted once in the combined monthly total.
+ * Missing comparison rates invalidate the month.
  */
 export async function crossZone(site: FnSite, months: string[]) {
-  const lanes = await q<{ month: string; site: "South" | "North"; zone: string | null; qty: number; freight: number }>(
-    `select b.month::text as month, b.site, z.zone, sum(b.qty)::float8 as qty, sum(b.freight)::float8 as freight
+  const lanes = await q<{ month: string; site: "South" | "North"; zone: string | null; qty: number; freight: number | null }>(
+    `select b.month::text as month, b.site, z.zone, sum(b.qty)::float8 as qty, (case when count(b.freight) = count(*) then sum(b.freight) end)::float8 as freight
      from lg_b2b_lr b left join lg_zone z on z.key = lg_key(b.store) where b.month = any($1::date[]) and b.category = any($2::text[]) group by 1, 2, 3`,
     [months, RETAIL]);
   const mine = sitesOf(site), unpriced: string[] = [], byMonth: Record<string, number | null> = {};
   const name = (m: string) => new Date(`${m.slice(0, 7)}-01T00:00:00Z`).toLocaleString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
-  const rate = (m: string, s: string, z: string) => { const l = lanes.find((x) => x.month === m && x.site === s && x.zone === z); return l?.qty ? l.freight / l.qty : null; };
+  const rate = (m: string, s: string, z: string) => { const l = lanes.find((x) => x.month === m && x.site === s && x.zone === z); return l?.qty && l.freight != null ? l.freight / l.qty : null; };
   let crossUnits: number | null = null, unmappedUnits: number | null = null, rupees: number | null = null;
   const eastWest = { units: 0, rupees: null as number | null, unpriced: [] as string[] };
   for (const m of months) {
     byMonth[m] = null;
-    if (!lanes.some((l) => l.month === m)) { unpriced.push(name(m)); continue; }
+    if (!lanes.some((l) => l.month === m && mine.includes(l.site))) { unpriced.push(name(m)); continue; }
     crossUnits ??= 0; unmappedUnits ??= 0;
-    let part = 0, priced = 0, missed = 0;
+    let part = 0, missed = 0;
     for (const l of lanes.filter((x) => x.month === m && mine.includes(x.site))) {
       const c = zoneClass(l.site, l.zone);
       if (c === "unmapped" && l.zone !== "EXCLUDED") unmappedUnits += l.qty;
-      if (c !== "cross") continue;
+      if (c !== "cross" || !l.qty) continue;
       crossUnits += l.qty;
       const home = rate(m, l.site === "North" ? "South" : "North", l.zone!), own = rate(m, l.site, l.zone!);
       if (home == null || own == null) { unpriced.push(`${name(m)} ${l.site} to ${l.zone!.toLowerCase()} stores`); missed++; continue; }
-      part += l.qty * (own - home); priced++;
+      part += l.qty * (own - home);
     }
     // East / West: per zone, the dearer site's units against the cheaper site's lane (both sites' rates, whichever site is selected)
     for (const zone of ["EAST", "WEST"]) {
@@ -71,11 +71,13 @@ export async function crossZone(site: FnSite, months: string[]) {
       const d = dearerWh({ North: rate(m, "North", zone), South: rate(m, "South", zone) }, { North: got("North")?.qty ?? 0, South: got("South")?.qty ?? 0 });
       const units = mine.reduce((a, s) => a + (got(s as "North" | "South")?.qty ?? 0), 0);
       if (!units) continue;
-      if (!d) { eastWest.unpriced.push(`${name(m)} ${zone.toLowerCase()} stores`); continue; }
-      if (!mine.includes(d.cheaper === "North" ? "South" : "North")) continue; // the selected site is the cheaper one: nothing extra
+      if (!d) { missed++; eastWest.unpriced.push(`${name(m)} ${zone.toLowerCase()} stores`); continue; }
+      if (!d.cheaper || !mine.includes(d.cheaper === "North" ? "South" : "North")) continue; // the selected site is the cheaper one: nothing extra
+      crossUnits += d.units;
+      part += d.rupees;
       eastWest.units += d.units; eastWest.rupees = (eastWest.rupees ?? 0) + d.rupees;
     }
-    if (priced || !missed) { rupees = (rupees ?? 0) + part; byMonth[m] = part; } // a month whose cross lanes all lack a rate adds nothing, not ₹0
+    if (!missed) { rupees = (rupees ?? 0) + part; byMonth[m] = part; }
   }
   return { crossUnits, unmappedUnits, rupees, unpriced, byMonth, eastWest };
 }

@@ -71,6 +71,7 @@ export function zoneClass(site: "South" | "North", zone: string | null): "home" 
  *  Null when either site has no rate for the zone that month (nothing to compare against). */
 export function dearerWh(rate: { North: number | null; South: number | null }, qty: { North: number; South: number }) {
   if (rate.North == null || rate.South == null) return null;
+  if (rate.North === rate.South) return { cheaper: null, units: 0, rupees: 0 };
   const dear = rate.North > rate.South ? "North" : "South", cheap = dear === "North" ? "South" : "North";
   return { cheaper: cheap as "North" | "South", units: qty[dear], rupees: qty[dear] * (rate[dear]! - rate[cheap]!) };
 }

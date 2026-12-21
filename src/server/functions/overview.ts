@@ -92,9 +92,12 @@ export async function functionsOverview(site: FnSite, mode: FnMode, r?: FnRange)
     parts: (Object.keys(OVERVIEW_FN) as FnKey[]).filter((f) => OVERVIEW_FN[f].dept === dept).map((fn) => ({ fn, heads: window[fn].heads })) }));
 
   const monthRows = months.flatMap((m) => sites.map((s) => { const mc = monthCost.get(`${s}|${m}`)!; return { month: m, site: s, basis: mc.basis, cost: mc.cost, ot: mc.ot, headDays: mc.headDays }; }));
-  const calc = monthRows.filter((r) => r.basis === "calculated").map((r) => `${r.site} ${r.month.slice(0, 7)}`);
   const gaps: string[] = [];
-  if (calc.length) gaps.push(`Payroll is not booked for ${calc.join(", ")}: cost there is the salary calculation (head-days present × the salary master, ₹${Math.round(salaryOf(sites[0]!, months.at(-1)!)).toLocaleString("en-IN")} a month, ÷ 23), without OT.`);
+  for (const row of monthRows) {
+    if (row.basis !== "calculated") continue;
+    const salary = salaryOf(row.site, row.month);
+    gaps.push(`${row.site} ${row.month.slice(0, 7)} · Payroll pending. Estimated at ₹${salary.toLocaleString("en-IN")} per person per month ÷ ${WD} days = ₹${(salary / WD).toFixed(2)} per day, excluding overtime.`);
+  }
   if (months.some((m) => sites.some((s) => provisional(s, m)))) gaps.push("South Oct 2026's Cost Master manpower is a provisional 288 heads × ₹21,983, not payroll, so October uses the salary calculation there.");
   gaps.push("Payroll is booked per site and month: a function's cost is its share of the site's head-days at the month's rate per head-day, and a day's cost is its head-days at that rate.");
   gaps.push("B2C and B2B Forward heads are split between their channels by each month's workload (items dispatched ÷ units per head).");
