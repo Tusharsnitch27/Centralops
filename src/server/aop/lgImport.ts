@@ -183,10 +183,12 @@ export async function loadLogistics(actorId: string, kind: keyof typeof datasets
  * Original courier rules checked against months where both the AOP actual and the file exist (Aug–Oct 2026,
  * to the rupee): e.g. Shadowfax = FWD + RTO (its DTO is booked separately), Bluedart RVP = Bluedart DTO.
  */
-const B2C_LINES: { line: string; courier: string; types: string[] | null }[] = [
+const BLITZ_HYPERLOCAL = "Blitz Hyperlocal (Q-Com)";
+const B2C_LINES: { line: string; courier: string; types: string[] | null; section?: string }[] = [
   // Only exact ledger destinations. Large, RVP and Heavy stay visible for review
   // until their separate lines are confirmed. Never add them to the base courier.
   { line: "Bigshort Pvt Ltd (Blitz)", courier: "Blitz", types: null },
+  { line: BLITZ_HYPERLOCAL, courier: BLITZ_HYPERLOCAL, types: null, section: "Q-Com" },
   { line: "SR Quick", courier: "SR Quick", types: null },
   { line: "Pidge Quick", courier: "Pidge Quick", types: null },
   { line: "SFX HLD", courier: "SFX HLD", types: null },
@@ -200,19 +202,43 @@ const B2C_LINES: { line: string; courier: string; types: string[] | null }[] = [
   { line: "Prozo", courier: "Prozo", types: null },
   { line: "Bigfoot (Shiprocket)", courier: "Shiprocket", types: null },
 ];
+
+async function ensureBlitzHyperlocal(t: Tx, months: string[]) {
+  const cycles = await t.q<{ id: string; cycle_id: string }>(
+    `select s.id, s.cycle_id from aop_sections s join aop_cycles c on c.id = s.cycle_id
+       where s.parent_id is null and s.name = 'Logistics' and c.status = 'active'
+       and exists (select 1 from unnest($1::date[]) as m(month)
+         where m.month >= c.fy_start and m.month < c.fy_start + make_interval(months => c.months))`, [months]);
+  for (const cycle of cycles) {
+    const group = (await t.q<{ id: string }>(
+      `select id from aop_sections where parent_id = $1 and name = 'Q-Com' order by sort, id limit 1`, [cycle.id]))[0]
+      ?? (await t.q<{ id: string }>(
+        `insert into aop_sections (cycle_id, parent_id, name, kind, sort)
+           values ($1, $2, 'Q-Com', 'group', (select coalesce(max(sort), 0) + 1 from aop_sections where parent_id = $2))
+           returning id`, [cycle.cycle_id, cycle.id]))[0]!;
+    await t.q(
+      `insert into aop_items (cycle_id, section_id, name, metric, unit, direction, sort)
+        select $1, $2, $3, 'Cost', 'inr', 'lower_better',
+          (select coalesce(max(sort), 0) + 1 from aop_items where section_id = $2)
+        where not exists (select 1 from aop_items where section_id = $2 and name = $3)`, [cycle.cycle_id, group.id, BLITZ_HYPERLOCAL]);
+  }
+}
+
 async function fillB2cActuals(t: Tx, actorId: string, source: string, months: string[], rows: B2cRow[]) {
   const remaining = new Set(rows);
   const differences = [];
   let n = 0; const Q = t.q;
+  const hyperlocalMonths = [...new Set(rows.filter(r => r.courier === BLITZ_HYPERLOCAL && r.cost != null).map(r => r.month))];
+  if (hyperlocalMonths.length) await ensureBlitzHyperlocal(t, hyperlocalMonths);
   for (const m of B2C_LINES) {
     const cells = await Q<{ item_id: string; period: string; cost: number; actual: number | null }>(
       `select i.id as item_id, x.month::text as period, x.cost::float8 as cost, v.actual::float8 as actual
-         from aop_items i join aop_sections s on s.id = i.section_id and s.name = 'B2C' join aop_sections f on f.id = s.parent_id and f.name = 'Logistics'
+         from aop_items i join aop_sections s on s.id = i.section_id and s.name = $5 join aop_sections f on f.id = s.parent_id and f.name = 'Logistics'
          join aop_cycles c on c.id = i.cycle_id and c.status = 'active'
          join (select month, sum(cost) as cost from lg_b2c_month where month = any($4::date[]) and courier = $2 and ($3::text[] is null or type = any($3::text[])) and cost is not null group by 1) x
            on x.month >= c.fy_start and x.month < c.fy_start + make_interval(months => c.months)
          left join aop_period_values v on v.item_id = i.id and v.period = x.month
-        where i.name = $1`, [m.line, m.courier, m.types, months]);
+        where i.name = $1`, [m.line, m.courier, m.types, months, m.section ?? "B2C"]);
     for (const c of cells) {
       for (const r of remaining) {
         if (r.month === c.period && r.courier === m.courier && (!m.types || m.types.includes(r.type))) remaining.delete(r);

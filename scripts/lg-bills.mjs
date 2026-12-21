@@ -98,3 +98,9 @@ export function billingMonth(files, period) {
   if (months.size !== 1 || !/^(2026-(0[4-9]|1[0-2])|2027-0[1-3])$/.test([...months][0])) throw Error("Use a single bill month. Supply YYYY-MM if filenames lack a month.");
   return [...months][0] + "-01";
 }
+
+export function invoiceCourier(row, month) {
+  if (row.courier === "Blitz" && month >= "2026-11-01" && key(row.service) === "hyperlocal")
+    return "Blitz Hyperlocal (Q-Com)";
+  return row.courier;
+}

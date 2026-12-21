@@ -3,7 +3,7 @@
 import path from "node:path";
 import assert from "node:assert/strict";
 import XLSX from "xlsx";
-import { bills, billingMonth } from "./lg-bills.mjs";
+import { bills, billingMonth, invoiceCourier } from "./lg-bills.mjs";
 import { categories } from "./courier-category.mjs";
 import { packages } from "./lg-packages.mjs";
 
@@ -21,6 +21,7 @@ const raw = historical.filter(r => String(r.Month).slice(0,3).toLowerCase() !== 
 const prof = await packages(month);
 const control = [];
 const groups = new Map();
+const coverage = new Map();
 const seen = new Set();
 const delhivery = new Set(files.filter(f => f.courier === "Delhivery").flatMap(f => f.rows.map(r => r.awb)));
 for (const {file,sheet,header,courier,price,total,rows} of files) {
@@ -40,8 +41,16 @@ for (const {file,sheet,header,courier,price,total,rows} of files) {
     if (seen.has(unique)) throw Error(file + ": duplicate AWB at row " + r.row);
     seen.add(unique);
     assert(["FWD","RTO","DTO"].includes(r.type),file + ": unknown flow at row " + r.row);
-    const key = courier + "|" + r.type;
-    const a = groups.get(key) ?? { Courier:courier,Month:label,"AWB No":0,"Shipment Type":r.type,"Billed Cost":0,Quantity:0 };
+    const destination = invoiceCourier(r, month);
+    const key = destination + "|" + r.type;
+    const a = groups.get(key) ?? { Courier:destination,Month:label,"AWB No":0,"Shipment Type":r.type,"Billed Cost":0,Quantity:0 };
+    if (r.type !== "DTO") {
+      const counts = coverage.get(destination) ?? { Courier:destination, Eligible:0, Matched:0, Unmatched:0 };
+      counts.Eligible++;
+      if (prof.has(r.awb)) counts.Matched++;
+      else counts.Unmatched++;
+      coverage.set(destination,counts);
+    }
     const qty = r.qty ?? prof.get(r.awb)?.QTY;
     check[r.qty ? "Bill qty rows" : qty ? "UC qty rows" : "Missing qty rows"]++;
     a.Quantity = qty && a.Quantity != null ? a.Quantity + Number(qty) : null;
@@ -66,13 +75,15 @@ function add(name,rows,header) {
 }
 add("RAW",[...raw,...groups.values()].map(r => Object.fromEntries(columns.map(c => [c,r[c]]))),columns);
 add("CONTROL",control);
+add("Category coverage",[...coverage.values()].map(r => ({...r, "Matched %":100*r.Matched/r.Eligible})));
 add("Rules",[
-  {Rule:"Month",Basis:"Bill batch month including earlier pickups. Pending owner confirmation."},
+  {Rule:"Month",Basis:"Invoice month including earlier pickups."},
+  {Rule:"Category coverage",Basis:"Only matched forward and RTO AWBs enter category totals. All priced rows enter RAW."},
   {Rule:"Quantity",Basis:"Bill first, then UC by AWB. Group blank if any quantity is missing."},
   {Rule:"Blue Dart",Basis:"RVP file DTO. Status RTO goes to RTO. Other and blank statuses assumed forward."},
   {Rule:"Delhivery",Basis:"Recon shipment type. Other pickup charges included in DTO."},
   {Rule:"Prozo",Basis:"Mode where available, else Reverse Order, then RTO status."},
-  {Rule:"Ekart / Blitz",Basis:"Shipment type / status. Hyperlocal included in Blitz pending confirmation."},
+  {Rule:"Ekart / Blitz",Basis:"Shipment type / status. From Nov 2026 Blitz Hyperlocal goes to Q-Com."},
   {Rule:"Shiprocket",Basis:"Reverse first. Combined forward and RTO charge counted once under RTO."},
   {Rule:"Shadowfax",Basis:"Reverse file DTO. Large RTSD and return in process treated as RTO."}
 ]);

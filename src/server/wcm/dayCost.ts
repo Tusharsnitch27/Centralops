@@ -54,7 +54,9 @@ export async function dayCost(from: string, to: string, site: DaySite) {
       `select day::text as day, substr(metric, 11) as vendor, sum(qty)::float8 as n from aop_channel_volume where family = 'logistics' and metric like 'shipments:%'
          and channel in ('B2C Shopify', 'B2C Marketplace', 'Q-Com') and day between $1 and $2 group by 1, 2`, [from, to]),
     q<{ courier: string; month: string; cps: number | null }>(
-      `select courier, month::text as month, (sum(cost) / nullif(sum(awbs) filter (where type = 'FWD'), 0))::float8 as cps from lg_b2c_month group by 1, 2`),
+      // Attendance and dispatch feeds identify the courier, but do not distinguish Blitz service tiers.
+      `select case when courier = 'Blitz Hyperlocal (Q-Com)' then 'Blitz' else courier end as courier, month::text as month,
+         (sum(cost) / nullif(sum(awbs) filter (where type = 'FWD'), 0))::float8 as cps from lg_b2c_month group by 1, 2`),
     q<{ month: string; freight: number }>(`select month::text as month, sum(freight)::float8 as freight from lg_b2b_lr group by 1`),
   ]);
 
@@ -153,7 +155,7 @@ export async function monthHistory() {
     q<{ period: string; family: string; amount: number; missing: number }>(
       `select period::text as period, family, coalesce(sum(amount), 0)::float8 as amount, count(*) filter (where amount is null)::int as missing
          from wcm_source_line where snapshot_id = $1 and basis = 'actual' and family in ('warehousing','manpower','ot','packaging') group by 1, 2`, [snap.id]),
-    q<{ month: string; cost: number; awbs: number }>(`select month::text as month, sum(cost)::float8 as cost, sum(awbs) filter (where type = 'FWD')::float8 as awbs from lg_b2c_month group by 1`),
+    q<{ month: string; cost: number; awbs: number }>(`select month::text as month, sum(cost)::float8 as cost, sum(awbs) filter (where type = 'FWD')::float8 as awbs from lg_b2c_month where courier <> 'Blitz Hyperlocal (Q-Com)' group by 1`),
     q<{ month: string; freight: number; lrs: number }>(`select month::text as month, sum(freight)::float8 as freight, count(*)::int as lrs from lg_b2b_lr group by 1`),
     q<{ month: string; days: number; b2c_orders: number; b2c_items: number; b2b_items: number }>(
       `select date_trunc('month', day)::date::text as month, count(distinct day)::int as days, coalesce(sum(orders) filter (where feed = 'b2c'), 0)::float8 as b2c_orders,

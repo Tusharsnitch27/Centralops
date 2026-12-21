@@ -42,7 +42,7 @@ export default async function LogisticsPage({ searchParams }: { searchParams: Pr
     `select month::text as month, partner, flow, lrs::float8 as lrs, boxes::float8 as boxes, qty::float8 as qty, amount::float8 as amount, adhoc::float8 as adhoc, kg::float8 as kg
      from lg_rvp_month where month = any($1::date[]) order by flow, partner, month`, [all]);
   const rvpPartners = [...new Set(rvp.map((r) => `${r.flow}|${r.partner}`))];
-  const [b2c, byMonth, byCat, byType, byPartner, floor, lanes, corr, stores, southM, northM, bothM] = await Promise.all([
+  const [courierRows, byMonth, byCat, byType, byPartner, floor, lanes, corr, stores, southM, northM, bothM] = await Promise.all([
     b2cRows(months), b2bBy("month", months, site, cat), b2bBy("category", months, site, null), b2bBy("type", months, site, cat),
     b2bBy("partner", months, site, cat), minCharge(months, site, cat), zoneLanes(months, "Both", cat), retailCorrelation(months, site), storeTop(months, site),
     b2bBy("month", all, "South", cat), b2bBy("month", all, "North", cat), b2bBy("month", all, "Both", cat),
@@ -52,6 +52,8 @@ export default async function LogisticsPage({ searchParams }: { searchParams: Pr
   const oneBox = all.map((m) => ({ label: mon(m), both: share(bothM, m), South: share(southM, m), North: share(northM, m) }));
   const tot = byMonth.reduce((a, r) => ({ lrs: a.lrs + r.lrs, qty: a.qty + r.qty, freight: a.freight + r.freight, oneBoxLrs: a.oneBoxLrs + r.oneBoxLrs, oneBoxFreight: a.oneBoxFreight + r.oneBoxFreight }),
     { lrs: 0, qty: 0, freight: 0, oneBoxLrs: 0, oneBoxFreight: 0 });
+  const quickCommerce = courierRows.filter(r => r.courier === "Blitz Hyperlocal (Q-Com)");
+  const b2c = courierRows.filter(r => r.courier !== "Blitz Hyperlocal (Q-Com)");
   const couriers = [...new Set(b2c.map((r) => r.courier))];
   const c = (courier: string, type: string, m?: string) => b2c.filter((r) => r.courier === courier && r.type === type && (!m || r.month === m))
     .reduce((a, r) => ({ awbs: a.awbs + (r.awbs ?? 0), cost: a.cost + (r.cost ?? 0), qty: a.qty + (r.qty ?? 0) }), { awbs: 0, cost: 0, qty: 0 });
@@ -86,7 +88,7 @@ export default async function LogisticsPage({ searchParams }: { searchParams: Pr
         {([["B2C courier cost per forward AWB", r2(div(b2cTot.cost, fwdAll)), !b2c.length ? "Not booked" : `${inrFull(b2cTot.cost)} billed · ${n0(fwdAll)} forward AWBs`],
           ["B2B freight", byMonth.length ? inrFull(tot.freight) : "not booked", byMonth.length ? `${n0(tot.lrs)} LRs · ${r2(div(tot.freight, tot.qty))} / unit` : "No LR data"],
           ["1-box LRs", pc(div(tot.oneBoxLrs, tot.lrs)), `${pc(div(tot.oneBoxFreight, tot.freight))} of B2B freight`],
-          ["Credit notes", "not applied", "figures as billed"]] as const).map(([l, v, s]) => (
+          ["Blitz Hyperlocal · Q-Com", quickCommerce.length ? inrFull(quickCommerce.reduce((sum, row) => sum + row.cost, 0)) : "Not booked", "Pre-tax billed charges"]] as const).map(([l, v, s]) => (
           <div key={l} className="card px-3 py-2.5"><div className="text-[11px] text-ink-4">{l}</div><div className="text-[20px] font-semibold leading-tight tabular">{v}</div><div className="text-[11px] text-ink-4">{s}</div></div>))}
       </div>
 

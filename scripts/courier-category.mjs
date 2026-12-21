@@ -2,7 +2,7 @@
 // Forward package breakdown includes RTO charges. DTO has no forward package.
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import { bills, billingMonth } from "./lg-bills.mjs";
+import { bills, billingMonth, invoiceCourier } from "./lg-bills.mjs";
 import { packages } from "./lg-packages.mjs";
 
 const group = (p) => (p.SH ? "Shoes" : p.PF ? "Perfume" : p.BG ? "Bags / trolley" : p.AC ? "Accessories / belts / sunglasses" : p.WN ? "Winterwear" : "Apparel only");
@@ -12,7 +12,9 @@ export function categories(files, month, prof, out) {
   const agg = new Map(); let matched = 0;
   for (const b of bills) {
     const p = prof.get(b.awb); if (!p) continue; matched++;
-    const k = [month, p.CH, b.courier, group(p)].join("|"), a = agg.get(k) ?? { ships: 0, cost: 0, kg: 0, kgN: 0 };
+    const courier = invoiceCourier(b, month);
+    const channel = courier === "Blitz Hyperlocal (Q-Com)" ? "Q-Com" : p.CH;
+    const k = [month, channel, courier, group(p)].join("|"), a = agg.get(k) ?? { ships: 0, cost: 0, kg: 0, kgN: 0 };
     a.ships++; a.cost += b.cost; if (b.kg != null) { a.kg += b.kg; a.kgN++; }
     agg.set(k, a);
   }
