@@ -18,7 +18,7 @@ const month = (m: unknown) => {
   if (!mm) throw new Error(`Unknown month "${String(m)}"`);
   return `${Number(mm) <= 3 ? 2027 : 2026}-${mm}-01`;
 };
-const COURIER: Record<string, string> = { SR: "Shiprocket", BD: "Bluedart", Delh: "Delhivery", SFX: "Shadowfax" };
+const COURIER: Record<string, string> = { SR: "Shiprocket", BD: "Bluedart", Delh: "Delhivery", SFX: "Shadowfax", "Porter - QCom": "Porter Q-Com", "Pidge": "Pidge Quick", "Shadowfax RVP": "Shadowfax" };
 export const siteOf = (f: string) => /mewat|ggn|gurgaon|gurugram|north|tauru|haryana|luhari|noida/i.test(f) ? "North" : /bangalore|bengaluru|blr|south|sapl-wh|karnataka|kolar|yelahanka/i.test(f) ? "South" : "Other";
 export const typeOf = (t: unknown) => {
   const s = String(t ?? "").trim();
@@ -38,10 +38,15 @@ const sheet = (wb: XLSX.WorkBook, name: string) => {
 export interface B2cRow { month: string; courier: string; type: string; awbs: number | null; cost: number | null; qty: number | null; cell: string }
 export function parseB2c(buf: ArrayBuffer): B2cRow[] {
   const wb = XLSX.read(new Uint8Array(buf), { type: "array" });
-  const rows = sheet(wb, "RAW").map((r, i) => ({ month: month(r.Month), courier: COURIER[String(r.Courier).trim()] ?? String(r.Courier ?? "").trim(), type: String(r["Shipment Type"] ?? "").trim(),
+  const rows = sheet(wb, "RAW").map((r) => ({ month: month(r.Month), courier: COURIER[String(r.Courier).trim()] ?? String(r.Courier ?? "").trim(), type: String(r["Shipment Type"] ?? "").trim(),
     awbs: num(r["AWB No"]), cost: num(r["Billed Cost"]), qty: num(r.Quantity), cell: `RAW!${Number(r.__rowNum__) + 1}` }));
   const seen = new Set<string>();
-  for (const r of rows) { if (!r.courier || !/^(FWD|RTO|DTO)$/.test(r.type) || r.awbs == null || r.cost == null) throw new Error(`Incomplete courier row at ${r.cell}`); const k = `${r.month}|${r.courier}|${r.type}`; if (seen.has(k)) throw new Error(`Duplicate ${r.courier} ${r.type} for ${r.month} (${r.cell})`); seen.add(k); }
+  for (const r of rows) {
+    if (!r.courier || !/^(FWD|RTO|DTO)$/.test(r.type) || r.awbs == null || !Number.isInteger(r.awbs) || r.awbs < 0 || r.cost == null) throw new Error(`Incomplete courier row at ${r.cell}`);
+    const k = `${r.month}|${r.courier}|${r.type}`;
+    if (seen.has(k)) throw new Error(`Duplicate ${r.courier} ${r.type} for ${r.month} (${r.cell})`);
+    seen.add(k);
+  }
   return rows;
 }
 
@@ -49,7 +54,7 @@ export interface LrRow { month: string; partner: string; lr: string; boxes: numb
 export function parseB2b(buf: ArrayBuffer): LrRow[] {
   const wb = XLSX.read(new Uint8Array(buf), { type: "array" });
   const lr = (s: string, r: Record<string, unknown>): LrRow => ({
-    month: month(r.Month), partner: String(r.Partner).trim(), lr: String(r.LR).trim(), boxes: num(r.Box), qty: num(r.QTY), facility: String(r.Facility).trim(),
+    month: month(r.Month), partner: String(r.Partner ?? "").trim(), lr: String(r.LR ?? "").trim(), boxes: num(r.Box), qty: num(r.QTY), facility: String(r.Facility).trim(),
     site: siteOf(String(r.Facility)), store: String(r.Store).trim(), kg: num(r["Charged Weight"]), freight: num(r["Freight Chared"] ?? r["Freight Charged"]),
     type: typeOf(r.Type), category: String(r["Dispatch Category"] ?? "").trim() || "(blank)", remark: String(r.Reamrks ?? r.Remarks ?? "").trim() || null, cell: `${s}!${Number(r.__rowNum__) + 1}` });
   const own = wb.Sheets["BLR Own vehicle"] ? sheet(wb, "BLR Own vehicle").map((r) => {
@@ -57,7 +62,11 @@ export function parseB2b(buf: ArrayBuffer): LrRow[] {
     const x = { ...lr("BLR Own vehicle", r), category: "Own vehicle (BLR)" };
     return x.boxes != null && x.qty && x.boxes > x.qty ? { ...x, boxes: x.qty, qty: x.boxes, remark: "Box / QTY swapped in source — corrected" } : x;
   }) : [];
-  return [...sheet(wb, "DATA").map((r) => lr("DATA", r)), ...own].filter((r) => r.partner);
+  const rows = [...sheet(wb, "DATA").map((r) => lr("DATA", r)), ...own];
+  for (const r of rows) {
+    if (!r.partner || (!r.lr && r.category !== "Own vehicle (BLR)")) throw new Error(`Missing partner or LR at ${r.cell}`);
+  }
+  return rows;
 }
 
 export interface RvpRow { month: string; partner: string; flow: string; lrs: number | null; boxes: number | null; qty: number | null; amount: number | null; logistic: number | null; adhoc: number | null; kg: number | null; cell: string }
@@ -127,7 +136,7 @@ export async function loadLogistics(actorId: string, kind: keyof typeof datasets
        from ${table} where month = any($1::date[]) group by month order by month`, [months]);
     const before = await controls();
     await t.q(`delete from ${table} where month = any($1::date[])`, [months]);
-    let filled = 0;
+    let posting: { filled: number; unmapped: B2cRow[]; differences: { line: string; period: string; billed: number; booked: number }[] } = { filled: 0, unmapped: [], differences: [] };
     if (kind === "b2ccat") {
       const c = data as CatRow[];
       await t.q(`insert into lg_b2c_cat (month, channel, courier, grp, ships, cost, kg, source)
@@ -138,7 +147,7 @@ export async function loadLogistics(actorId: string, kind: keyof typeof datasets
       await t.q(`insert into lg_b2c_month (source, month, courier, type, awbs, cost, qty, cell)
                  select $1, m::date, c, ty, a, co, q, ce from unnest($2::text[], $3::text[], $4::text[], $5::numeric[], $6::numeric[], $7::numeric[], $8::text[]) as x(m, c, ty, a, co, q, ce)`,
         [source, b.map((r) => r.month), b.map((r) => r.courier), b.map((r) => r.type), b.map((r) => r.awbs), b.map((r) => r.cost), b.map((r) => r.qty), b.map((r) => r.cell)]);
-      filled = await fillB2cActuals(t, actorId, source, months);
+      posting = await fillB2cActuals(t, actorId, source, months, b);
     } else if (kind === "rvp") {
       const v = data as RvpRow[];
       await t.q(`insert into lg_rvp_month (source, month, partner, flow, lrs, boxes, qty, amount, logistic, adhoc, kg, cell)
@@ -159,7 +168,7 @@ export async function loadLogistics(actorId: string, kind: keyof typeof datasets
     if (after.some(r => r.missing === r.rows)) throw new Error("A month has no billed amounts. Check the cost column.");
     const result = {
       rows: data.length, amount: after.some(r => r.missing) ? null : after.reduce((sum, r) => sum + Number(r.amount), 0),
-      filled, controls: after.map(r => ({ ...r, previous: before.find(b => b.period === r.period) ?? null })),
+      ...posting, controls: after.map(r => ({ ...r, previous: before.find(b => b.period === r.period) ?? null })),
     };
     await logActivity({ actorId, entityType: "aop_section", entityId: null,
       action: kind === "b2ccat" ? "logistics_b2c_cat_loaded" : `logistics_${kind}_loaded`,
@@ -171,10 +180,18 @@ export async function loadLogistics(actorId: string, kind: keyof typeof datasets
 
 /**
  * AOP › Logistics › B2C actuals the file can fill: an EMPTY actual cell only (a booked or owner figure is never overwritten).
- * Line → courier and shipment types, each checked against months where both the AOP actual and the file exist (Aug–Oct 2026,
+ * Original courier rules checked against months where both the AOP actual and the file exist (Aug–Oct 2026,
  * to the rupee): e.g. Shadowfax = FWD + RTO (its DTO is booked separately), Bluedart RVP = Bluedart DTO.
  */
 const B2C_LINES: { line: string; courier: string; types: string[] | null }[] = [
+  // Only exact ledger destinations. Large, RVP and Heavy stay visible for review
+  // until their separate lines are confirmed. Never add them to the base courier.
+  { line: "Bigshort Pvt Ltd (Blitz)", courier: "Blitz", types: null },
+  { line: "SR Quick", courier: "SR Quick", types: null },
+  { line: "Pidge Quick", courier: "Pidge Quick", types: null },
+  { line: "SFX HLD", courier: "SFX HLD", types: null },
+  { line: "Porter - QCom", courier: "Porter Q-Com", types: null },
+  { line: "Urbonebolt", courier: "Urbonebolt", types: null },
   { line: "Shadowfax", courier: "Shadowfax", types: ["FWD", "RTO"] },
   { line: "Bluedart", courier: "Bluedart", types: ["FWD", "RTO"] },
   { line: "Bluedart RVP", courier: "Bluedart", types: ["DTO"] },
@@ -183,23 +200,33 @@ const B2C_LINES: { line: string; courier: string; types: string[] | null }[] = [
   { line: "Prozo", courier: "Prozo", types: null },
   { line: "Bigfoot (Shiprocket)", courier: "Shiprocket", types: null },
 ];
-async function fillB2cActuals(t: Tx, actorId: string, source: string, months: string[]) {
+async function fillB2cActuals(t: Tx, actorId: string, source: string, months: string[], rows: B2cRow[]) {
+  const remaining = new Set(rows);
+  const differences = [];
   let n = 0; const Q = t.q;
   for (const m of B2C_LINES) {
-    const cells = await Q<{ item_id: string; period: string; cost: number }>(
-      `select i.id as item_id, x.month::text as period, x.cost::float8 as cost
+    const cells = await Q<{ item_id: string; period: string; cost: number; actual: number | null }>(
+      `select i.id as item_id, x.month::text as period, x.cost::float8 as cost, v.actual::float8 as actual
          from aop_items i join aop_sections s on s.id = i.section_id and s.name = 'B2C' join aop_sections f on f.id = s.parent_id and f.name = 'Logistics'
          join aop_cycles c on c.id = i.cycle_id and c.status = 'active'
          join (select month, sum(cost) as cost from lg_b2c_month where month = any($4::date[]) and courier = $2 and ($3::text[] is null or type = any($3::text[])) and cost is not null group by 1) x
            on x.month >= c.fy_start and x.month < c.fy_start + make_interval(months => c.months)
          left join aop_period_values v on v.item_id = i.id and v.period = x.month
-        where i.name = $1 and v.actual is null`, [m.line, m.courier, m.types, months]);
+        where i.name = $1`, [m.line, m.courier, m.types, months]);
     for (const c of cells) {
-      await Q(`insert into aop_period_values (item_id, period, actual) values ($1, $2, $3) on conflict (item_id, period) do update set actual = excluded.actual where aop_period_values.actual is null`, [c.item_id, c.period, c.cost]);
+      for (const r of remaining) {
+        if (r.month === c.period && r.courier === m.courier && (!m.types || m.types.includes(r.type))) remaining.delete(r);
+      }
+      if (c.actual != null) {
+        if (Math.abs(c.actual - c.cost) >= 0.005) differences.push({ line: m.line, period: c.period, billed: c.cost, booked: c.actual });
+        continue;
+      }
+      const saved = await Q(`insert into aop_period_values (item_id, period, actual) values ($1, $2, $3) on conflict (item_id, period) do update set actual = excluded.actual where aop_period_values.actual is null returning item_id`, [c.item_id, c.period, c.cost]);
+      if (!saved.length) continue;
       await logActivity({ actorId, entityType: "aop_item", entityId: c.item_id, action: "actual_from_logistics_file", from: null, to: { period: c.period, actual: c.cost },
         summary: `${m.line} ${c.period.slice(0, 7)} actual from the B2C partner file (${m.courier}${m.types ? ` ${m.types.join(" + ")}` : ""}, ${source})` }, t);
       n++;
     }
   }
-  return n;
+  return { filled: n, unmapped: [...remaining], differences };
 }

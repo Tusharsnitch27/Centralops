@@ -41,10 +41,50 @@ for (const [kind, table] of Object.entries({ b2c:"lg_b2c_month", b2b:"lg_b2b_lr"
   assert.equal(result.controls.length,1);
   assert.equal(result.controls[0].previous.amount,100);
   assert.equal(result.controls[0].amount,125);
+  if (kind === "b2c") {
+    assert.equal(result.differences[0].booked,100);
+    assert.equal(result.unmapped.length,0);
+  }
   await load(["Nov"],125);
   await assert.rejects(load(["Nov"],null));
   assert.equal((await db.query(`select count(distinct month)::int as n from ${table}`)).rows[0].n,2);
 }
-assert.equal((await db.query("select sum(actual)::int as n from aop_period_values")).rows[0].n,200);
+const review = XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(review,XLSX.utils.json_to_sheet([
+  {Month:"Dec",Courier:"Shadowfax Large","Shipment Type":"FWD","AWB No":2,"Billed Cost":400},
+  {Month:"Dec",Courier:"Blitz","Shipment Type":"FWD","AWB No":1,"Billed Cost":25}
+]),"RAW");
+await db.exec("insert into aop_items values ('e','a','c','Bigshort Pvt Ltd (Blitz)')");
+const posted = await api.loadLogistics("test","b2c","test.xlsx",XLSX.write(review,{type:"buffer",bookType:"xlsx"}));
+assert.equal(posted.filled,1);
+assert.deepEqual(posted.unmapped.map(r => r.cost),[400]);
+assert.equal((await db.query("select sum(actual)::int as n from aop_period_values")).rows[0].n,225);
+// Optional local smoke check: pass LR, RVP, consolidated B2C, category CSV and a control output path.
+if (process.argv.length > 2) {
+  const controls = [];
+  const [lr,rvp,b2c,cat,out] = process.argv.slice(2);
+  for (const [kind,path] of Object.entries({b2b:lr,rvp,b2c,b2ccat:cat})) {
+    const bytes = fs.readFileSync(path);
+    const result = await api.loadLogistics("test",kind,path,bytes);
+    console.log(kind,result.rows,result.amount);
+    for (const {period,rows,amount,missing} of result.controls)
+      controls.push({kind,period,rows,amount,missing});
+    if (kind === "b2b" || kind === "rvp") {
+      const parsed = kind === "b2b" ? api.parseB2b(bytes) : api.parseRvp(bytes);
+      for (const [source,group] of Object.entries(Object.groupBy(parsed,r => r.cell.split("!")[0]+" "+r.month))) {
+        const prices = group.map(r => kind === "b2b" ? r.freight : r.amount).filter(v => v != null);
+        const amount = prices.length ? prices.reduce((s,n) => s+n,0) : null;
+        const ids = group.filter(r => r.lr).map(r => r.partner+"|"+r.lr);
+        controls.push({kind,source,rows:group.length,amount,
+          missingLR:kind === "b2b" ? group.length-ids.length : null,
+          LRs:kind === "rvp" ? group.reduce((s,r)=>s+r.lrs,0) : new Set(ids).size,
+          missing:group.filter(r => (kind === "b2b" ? r.freight : r.amount) == null).length});
+      }
+    }
+  }
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook,XLSX.utils.json_to_sheet(controls),"CONTROL");
+  XLSX.writeFile(workbook,out);
+}
 await db.close();
 console.log("Logistics imports passed");

@@ -49,6 +49,15 @@ export function LogisticsUpload({ loaded }: { loaded: Record<Kind, string | null
             <td>{r.period.slice(0, 7)}</td><td>{amount(r.previous)}</td><td>{amount(r)}</td>
           </tr>)}</tbody>
         </table>
+        {result.filled > 0 && <p>Filled {result.filled} empty AOP cells.</p>}
+        {result.unmapped.length > 0 && <details open>
+          <summary>Missing AOP line · ₹{result.unmapped.reduce((sum,r) => sum + Number(r.cost),0).toLocaleString("en-IN")}</summary>
+          {result.unmapped.map(r => <p key={r.cell}>{r.month.slice(0,7)} · {r.courier} {r.type} · ₹{r.cost?.toLocaleString("en-IN")} ({r.cell})</p>)}
+        </details>}
+        {result.differences.length > 0 && <details>
+          <summary>{result.differences.length} booked figures differ from the file</summary>
+          {result.differences.map(r => <p key={r.period+r.line}>{r.period.slice(0,7)} · {r.line} · Booked ₹{r.booked.toLocaleString("en-IN")} · File ₹{r.billed.toLocaleString("en-IN")}</p>)}
+        </details>}
       </div>}
     </div>
   );
