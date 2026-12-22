@@ -61,7 +61,8 @@ export function WorkReconciliation({ t, split, note }: { t: Compared; split?: { 
         <dl className="mt-2">{([["Days with more staff than the work needed", split.extra], ["Days with fewer", -split.short],
           ...(Math.abs(split.shared) >= 1 ? [[split.shared > 0 ? "Staff lent to the other channel" : "Staff borrowed from the other channel", split.shared]] : [])] as [string, number][]).map(([k, v]) =>
           <div key={k} className="flex justify-between gap-6 border-b border-line/70 py-1.5"><dt>{k}</dt><dd className="whitespace-nowrap tabular">{inrFull(v)}</dd></div>)}</dl>
-        <p className="mt-2 text-ink-3">The same difference as the table, split another way. Don’t add the two. Fewer staff on a day isn’t money saved.</p>
+        <p className="mt-2 text-ink-3">Each day, site and team: people on shift minus people needed, times the cost of one person for a day. People needed is the volume handled ÷ the agreed output per person, plus the minimum crew. Channels that share a team are netted first. Days above zero add up in the first row, days below in the second.</p>
+        <p className="mt-1 text-ink-3">The same difference as the table, split another way. Don’t add the two. Fewer staff on a day isn’t money saved.</p>
       </details>}
     </div>
     {note && <p className="px-4 pb-3 pt-1 text-[12px] text-ink-3">{note}</p>}

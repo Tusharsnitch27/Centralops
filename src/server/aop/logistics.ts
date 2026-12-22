@@ -1,5 +1,6 @@
 import "server-only";
-import { q } from "../db";
+import { memo } from "../memo";
+import { q, tx } from "../db";
 import { sfQuery } from "../snowflake";
 import type { AttributionRow } from "./processingTypes";
 import { returnPickups } from "../wcm/dayMath";
@@ -128,6 +129,43 @@ export async function pullStoreReturns() {
   return { read: rows.length, written: v.length, from };
 }
 
+/** cp_1 courier → the name on the carrier bills (lg_b2c_month). HLD = quick commerce, billed apart, so it is left out. */
+const BILL_COURIER = `CASE WHEN COURIER_PARTNER ILIKE 'SFX Heavy%' THEN 'Shadowfax Large' WHEN COURIER_PARTNER ILIKE 'Shadowfax%' THEN 'Shadowfax' WHEN COURIER_PARTNER ILIKE 'Bluedart%' THEN 'Bluedart'
+    WHEN COURIER_PARTNER ILIKE 'Blitz%' THEN 'Blitz' WHEN COURIER_PARTNER ILIKE 'Proship%' THEN 'Prozo' WHEN COURIER_PARTNER ILIKE 'Delhivery%' THEN 'Delhivery' WHEN COURIER_PARTNER ILIKE 'Ekart%' THEN 'Ekart'
+    WHEN COURIER_PARTNER ILIKE 'Shiprocket%' THEN 'Shiprocket' ELSE COURIER_PARTNER END`;
+const LG_SHIP_SQL = `SELECT TO_VARCHAR(DATE_TRUNC('month', PICKUP_DATE), 'YYYY-MM-DD') AS month, ${BILL_COURIER} AS courier,
+  CASE WHEN JOURNEY = 'Reverse' THEN 'DTO' WHEN JOURNEY ILIKE '%RTO%' THEN 'RTO' ELSE 'FWD' END AS type,
+  CASE WHEN WAREHOUSE IN ('YLK1','YLK2') THEN 'South' WHEN WAREHOUSE = 'TAURU' THEN 'North' ELSE 'Not stated' END AS site,
+  COUNT(DISTINCT AWB_NUMBER) AS awbs, SUM(TRY_TO_NUMBER(QUANTITY_IN_BOX::string)) AS qty
+FROM ${CP1_TABLE} WHERE PICKUP_DATE >= TO_DATE(?) AND COURIER_PARTNER IS NOT NULL AND COURIER_PARTNER NOT ILIKE '%HLD%' GROUP BY 1, 2, 3, 4`;
+/** One row per tracking number: the spine's store orders, then eShipz for LRs the spine doesn't have (its item counts repeat per SKU, so only its reference and boxes are kept). */
+const LG_ORDER_SQL = `WITH o AS (SELECT UPPER(TRIM(TRACKING_NUMBER)) AS awb, ORDER_NAME, ORDER_TYPE, ORDER_DATE, QUANTITY, PACKAGE_COUNT, IFF(WAREHOUSE_NAME = 'SAPL-NORTH-TAURU', 'North', 'South') AS site
+    FROM snitch_db.maplemonk.retail_journey_spine WHERE TRACKING_NUMBER IS NOT NULL AND ORDER_NAME IS NOT NULL
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY ORDER_NAME, awb ORDER BY LAST_UPDATED DESC NULLS LAST) = 1),
+  s AS (SELECT awb, 'spine' AS source, COUNT(*) AS orders, MIN(ORDER_NAME) AS order_ref, IFF(COUNT(DISTINCT ORDER_TYPE) > 1, 'Several types', MIN(ORDER_TYPE)) AS order_type, MIN(site) AS site,
+      IFF(COUNT(QUANTITY) = COUNT(*), SUM(QUANTITY), NULL) AS qty, SUM(PACKAGE_COUNT) AS boxes, TO_VARCHAR(MIN(ORDER_DATE), 'YYYY-MM-DD') AS ordered_on FROM o GROUP BY awb),
+  e AS (SELECT UPPER(TRIM(TRACKING_NUMBER)) AS awb, 'eshipz' AS source, GREATEST(1, COUNT(DISTINCT ORDER_NO)) AS orders, COALESCE(MIN(ORDER_NO), MIN(COMBINED_ORDER_ID), MIN(UNIQUE_ORDER_ID))::string AS order_ref, NULL AS order_type, NULL AS site,
+      NULL AS qty, MAX(PACKAGE_COUNT) AS boxes, TO_VARCHAR(MIN(LOGISTICS_CREATED_TIMESTAMP)::date, 'YYYY-MM-DD') AS ordered_on
+    FROM snitch_db.maplemonk.final_eship_tracking WHERE TRACKING_NUMBER IS NOT NULL AND LOGISTICS_CREATED_TIMESTAMP >= '2026-03-01' GROUP BY 1)
+SELECT * FROM s UNION ALL SELECT * FROM e WHERE awb NOT IN (SELECT awb FROM s)`;
+
+/** Orders behind the carrier bills, from Snowflake (read-only): lg_order for B2B LRs, lg_ship for B2C AWBs. The bills themselves are never changed. */
+export async function pullLgOrders(from = "2026-04-01") {
+  type Order = { awb: string; source: string; orders: number; order_ref: string | null; order_type: string | null; site: string | null; qty: number | null; boxes: number | null; ordered_on: string | null };
+  const [orders, ships] = await Promise.all([sfQuery<Order>(LG_ORDER_SQL), sfQuery<{ month: string; courier: string; type: string; site: string; awbs: number; qty: number | null }>(LG_SHIP_SQL, [from])]);
+  await tx(async (t) => {
+    for (let i = 0; i < orders.length; i += 5000) await t.q(`insert into lg_order (awb, source, orders, order_ref, order_type, site, qty, boxes, ordered_on)
+        select awb, source, orders, order_ref, order_type, site, qty, boxes, ordered_on from jsonb_populate_recordset(null::lg_order, $1::jsonb)
+        on conflict (awb) do update set source = excluded.source, orders = excluded.orders, order_ref = excluded.order_ref, order_type = excluded.order_type, site = excluded.site, qty = excluded.qty,
+          boxes = excluded.boxes, ordered_on = excluded.ordered_on, fetched_at = now()`, [JSON.stringify(orders.slice(i, i + 5000))]);
+    if (ships.length) { // an empty read never clears what is stored
+      await t.q(`delete from lg_ship where month >= $1::date`, [from]);
+      await t.q(`insert into lg_ship (month, courier, type, site, awbs, qty) select month, courier, type, site, awbs, qty from jsonb_populate_recordset(null::lg_ship, $1::jsonb)`, [JSON.stringify(ships)]);
+    }
+  });
+  return { orders: orders.length, ships: ships.length };
+}
+
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const isB2B = (bucket: string) => /b2b/i.test(bucket);
 const B2B_CH = ["B2B Retail", "B2B Marketplace"];
@@ -151,7 +189,7 @@ const volumeVendor = (name: string) => (/^movemate/i.test(name) ? "Movemate" : n
  *  (c) no AWBs for that vendor that month → stays on its AOP bucket (B2C / B2B) as 'pending'
  * units = AWBs (forward + RTO + reverse) of that vendor × channel; cpi = ₹ / AWB.
  */
-export async function logisticsAttribution(months: string[]): Promise<AttributionRow[]> {
+export const logisticsAttribution = memo(async (months: string[]): Promise<AttributionRow[]> => {
   if (!months.length) return [];
   const [lines, vols, alloc, chVols] = await Promise.all([
     q<{ item: string; bucket: string; period: string; actual: number | null }>(
@@ -221,4 +259,4 @@ export async function logisticsAttribution(months: string[]): Promise<Attributio
     }
   }
   return out;
-}
+});

@@ -31,17 +31,25 @@ export const carry = (sp: Kept) => Object.fromEntries(Object.entries({ cycle: sp
 /** Month a monthly tab opens on: the picked one, else the month the chosen dates end in. */
 export const pickedMonth = (sp: Kept) => sp.month ?? (/^\d{4}-\d{2}-\d{2}$/.test(sp.to ?? "") ? `${sp.to!.slice(0, 7)}-01` : undefined);
 
-export function CostControlNav({ active = "overview", qs = "" }: { active?: AopTab; qs?: string }) {
-  return <nav aria-label="Cost Control" className="seg mb-5 flex-wrap">
+/** Views inside the open tab: a second level under the tabs, not more tabs beside them. */
+export function SubNav({ label, items }: { label: string; items: { label: string; href: string; on: boolean }[] }) {
+  return <nav aria-label={label} className="mb-4 flex gap-5 overflow-x-auto border-b border-line [scrollbar-width:none]">
+    {items.map((x) => <Link key={x.label} scroll={false} href={x.href} aria-current={x.on ? "page" : undefined}
+      className="-mb-px flex h-9 shrink-0 items-center border-b-2 border-transparent text-[13px] font-medium text-ink-3 transition-colors hover:text-ink aria-[current]:border-accent aria-[current]:text-ink">{x.label}</Link>)}
+  </nav>;
+}
+
+export function CostControlNav({ active = "overview", qs = "", sub }: { active?: AopTab; qs?: string; sub?: boolean }) {
+  return <nav aria-label="Cost Control" className={`seg flex-wrap ${sub ? "mb-1.5" : "mb-5"}`}>
     {COST_TABS.map(([key, label, href]) => (
       <Link key={key} className="seg-item" data-on={active === key} aria-current={active === key ? "page" : undefined} href={href + qs}>{label}</Link>
     ))}
   </nav>;
 }
 
-export async function AopHeader({ analysis, active, cycleId, cycles, title, subtitle, eyebrow, actions, counts, keep }: {
+export async function AopHeader({ analysis, active, cycleId, cycles, title, subtitle, eyebrow, actions, counts, keep, sub }: {
   analysis?: boolean; active: AopTab; cycleId: string | null; cycles: CycleLite[]; title: ReactNode; subtitle?: ReactNode; eyebrow?: ReactNode; actions?: ReactNode;
-  counts?: Partial<Record<AopTab, number>>; keep?: Kept;
+  counts?: Partial<Record<AopTab, number>>; keep?: Kept; sub?: Parameters<typeof SubNav>[0];
 }) {
   const qs = cycleId && cycles.length > 1 ? `?cycle=${cycleId}` : "";
   return (
@@ -53,7 +61,7 @@ export async function AopHeader({ analysis, active, cycleId, cycles, title, subt
         className="mb-4"
         actions={<>{cycles.length > 1 && <CycleSwitcher cycles={cycles} current={cycleId} />}{actions}</>}
       />
-      {analysis ? <CostControlNav active={active} qs={keep ? `?${new URLSearchParams(carry(keep))}` : qs} /> : <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+      {analysis ? <><CostControlNav active={active} sub={!!sub} qs={keep ? `?${new URLSearchParams(carry(keep))}` : qs} />{sub && <SubNav {...sub} />}</> : <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
         <nav aria-label="AOP sections" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {GROUPS.map((g) => (
             <div key={g.label} className="seg">

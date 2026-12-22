@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Section } from "@/components/aop/processing/bits";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { inr, inrFull } from "@/lib/format";
 import type { Bridge, Rate } from "@/server/aop/lgMath";
@@ -21,10 +21,10 @@ export function FreightTiles({ month, prior, billed, was, billedFoot, rate, rate
     { label: "Bill coverage", value: gaps.length ? `${gaps.length} ${gaps.length === 1 ? "gap" : "gaps"}` : was == null ? "Not checked" : "No known gaps", foot: gaps.length ? "Listed below" : was == null ? `No ${prior} bills to check carriers against` : "Every carrier billed last month is billed again", tone: gaps.length ? "text-warn" : "" },
   ];
   return <>
-    <div className="mb-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{tiles.map((t) => (
-      <div key={t.label} className="card min-w-0 p-4"><div className="text-[12px] font-medium text-ink-3">{t.label}</div>
-        <div title={t.title} className={cn("mt-1.5 whitespace-nowrap text-[22px] font-semibold leading-none tabular", t.tone, t.value === "Not available" && "text-ink-3")}>{t.value}</div><div className="mt-2 text-[11.5px] text-ink-3">{t.foot}</div></div>))}</div>
-    {gaps.length > 0 && <section aria-label="What the bills leave out" className="card mb-3 px-4 py-3"><h2 className="font-semibold">What these bills leave out</h2>
+    <dl className="card mb-3 grid overflow-hidden sm:grid-cols-2 lg:grid-cols-4">{tiles.map((t) => (
+      <div key={t.label} className="min-w-0 border-line px-5 py-4 max-lg:[&:nth-child(n+3)]:border-t max-sm:[&:nth-child(2)]:border-t sm:max-lg:even:border-l lg:[&+&]:border-l"><dt className="text-[12px] font-medium text-ink-3">{t.label}</dt>
+        <dd title={t.title} className={cn("mt-2 whitespace-nowrap text-[26px] font-semibold leading-none tracking-[-0.02em] tabular", t.tone, t.value === "Not available" && "text-ink-3")}>{t.value}</dd><dd className="mt-2 text-[12px] text-ink-3">{t.foot}</dd></div>))}</dl>
+    {gaps.length > 0 && <section aria-label="Gaps in these bills" className="card mb-3 px-4 py-3"><h2 className="font-semibold">Gaps in these bills</h2>
       <ul className="mt-1 list-disc space-y-1 pl-5 text-[12.5px] text-ink-2">{gaps.map((g) => <li key={g}>{g}</li>)}</ul></section>}
   </>;
 }
@@ -45,11 +45,12 @@ export function Drivers({ b, from, to, unit, among = "carriers", shown, label = 
   const real = all.filter((r) => Math.abs(r.rupees) >= 1).sort((x, y) => Math.abs(y.rupees) - Math.abs(x.rupees));
   const keep = real.filter((r, i) => i < 7 || r.reason === "Unexplained"), rest = real.filter((r) => !keep.includes(r));
   if (rest.length) keep.push({ reason: `${rest.length} smaller changes`, why: rest.map((r) => r.reason).slice(0, 3).join(", ") + (rest.length > 3 ? " and others" : ""), rupees: rest.reduce((a, r) => a + r.rupees, 0), owner: "Logistics", action: "—" });
+  const top = Math.max(...keep.map((r) => Math.abs(r.rupees)), 0);
   return <section aria-label="What moved the bill" className="card mb-3">
     <div className="px-4 py-3"><h2 className="font-semibold">What moved the bill, {from} to {to}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">Largest first. The rows add up to the change, each rupee once. {shown} No saving on these has been verified yet.</p></div>
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Drivers"><table className="table-base min-w-[820px]"><thead><tr><th>Driver</th><th className="text-right">Impact</th><th>Owner</th><th>Action</th></tr></thead>
       <tbody>{keep.map((r) => <tr key={r.reason}><td><span className="font-medium">{r.reason}</span><div className="text-[11.5px] text-ink-3">{r.why}</div></td>
-        <td title={inrFull(r.rupees)} className="whitespace-nowrap text-right font-medium tabular">{inr(r.rupees, { sign: true })}</td><td className="whitespace-nowrap">{r.owner}</td><td className="text-[12.5px] text-ink-2">{r.action}</td></tr>)}
+        <td title={inrFull(r.rupees)} className="w-36 whitespace-nowrap text-right font-medium tabular">{inr(r.rupees, { sign: true })}<Bar v={r.rupees} max={top} tone={r.rupees >= 0 ? "bg-warn/70" : "bg-info/60"} /></td><td className="whitespace-nowrap">{r.owner}</td><td className="text-[12.5px] text-ink-2">{r.action}</td></tr>)}
         <tr className="border-t-2 border-line font-semibold"><td>Change in billed cost</td><td title={inrFull(b.total)} className="whitespace-nowrap text-right tabular">{inr(b.total, { sign: true })}</td><td colSpan={2} /></tr></tbody></table></div>
   </section>;
 }
@@ -63,4 +64,14 @@ export function Table({ head, rows, total, left = [], min = 760, label }: { head
       {total && <tr className="border-t-2 border-line font-semibold">{total.map((c, i) => <td key={i} className={cls(i)}>{c}</td>)}</tr>}</tbody></table></div>;
 }
 export const Note = ({ children }: { children: ReactNode }) => <p className="px-4 py-2.5 text-[12.5px] text-ink-3">{children}</p>;
-export const More = Section;
+/** A share of the largest row, drawn under its figure. */
+export const Bar = ({ v, max, tone = "bg-info/60" }: { v: number; max: number; tone?: string }) => <span aria-hidden className="mt-1 flex h-[3px] w-full justify-end"><span className={cn("h-full rounded-full", tone)} style={{ width: `${max ? Math.max(2, Math.min(100, (100 * Math.abs(v)) / max)) : 0}%` }} /></span>;
+/** Supporting tables, closed until needed. Put them inside <Mores>. */
+export const Mores = ({ children }: { children: ReactNode }) => <div className="card divide-y divide-line overflow-hidden">{children}</div>;
+export const More = ({ title, sub, open, children }: { title: ReactNode; sub?: ReactNode; open?: boolean; children: ReactNode }) => (
+  <details open={open} className="group">
+    <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 transition-colors hover:bg-subtle">
+      <ChevronRight size={15} aria-hidden className="shrink-0 text-ink-4 transition-transform group-open:rotate-90" />
+      <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:justify-between sm:gap-6"><span className="block text-[13.5px] font-semibold">{title}</span>{sub && <span className="block text-[12px] text-ink-3 sm:text-right">{sub}</span>}</span></summary>
+    <div className="border-t border-line">{children}</div>
+  </details>);

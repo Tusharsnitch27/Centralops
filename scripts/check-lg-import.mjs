@@ -104,6 +104,19 @@ for (const [type, category, remark, purpose, mode] of [
   ["RPL", "Own vehicle (BLR)", null, "Retail replenishment", "Own vehicle"], ["B2B Anil", "B2B Anil", null, "B2B Anil", "Not stated"], ["WH Transfer", "WH Transfer", null, "Warehouse transfer", "Not stated"],
   ["Fresh", "IST", null, "Inter-store transfer", "Not stated"], ["Adhoc", "Adhoc", null, "Ad hoc", "Not stated"], ["RPL", "Q com PTL", null, "To review", "PTL"], ["(blank)", "(blank)", null, "To review", "Not stated"],
 ]) assert.deepEqual(Object.values(await one("select lg_purpose($1, $2), lg_mode($1, $2, $3)", [type, category, remark])), [purpose, mode], `${type} | ${category}`);
+// what an LR is stored with is what the functions say today; every loaded LR has it
+assert.equal((await one("select count(*)::int as n from lg_b2b_lr where purpose is distinct from lg_purpose(type, category) or mode is distinct from lg_mode(type, category, remark) or store_key is distinct from lg_key(store)")).n, 0);
+assert.ok((await one("select count(*)::int as n from lg_b2b where purpose is not null and mode is not null")).n > 0);
+// kept results: repeat reads are served once, a source write or a failed load drops them, other writes don't
+const kept = {};
+new Function("require", "exports", ts.transpile(fs.readFileSync("src/server/memo.ts", "utf8"), { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }))((name) => modules[name], kept);
+let runs = 0;
+const read = kept.memo(async (x) => { runs++; if (x === "bad") throw new Error("down"); return x; });
+await read("a"); await read("a"); await read("b"); assert.equal(runs, 2);
+kept.clearKept(); await read("a"); assert.equal(runs, 3);
+await assert.rejects(read("bad")); await assert.rejects(read("bad")); assert.equal(runs, 5);
+assert.deepEqual(["insert into lg_order (awb) values ($1)", "UPDATE wcm_day set x = 1", "delete from fn_plan", "with a as (select 1) insert into aop_items select 1", "select * from lg_order", "insert into activity_log values (1)", "update users set name = 'x'"].map(kept.writesSource),
+  [true, true, true, true, false, false, false]);
 // financial-year months: a bare name is FY 2026-27, a year in the cell wins
 assert.deepEqual(["Apr", "Dec", "Jan", "Mar", "Apr'27", "Mar 2026", "Nov-26"].map(api.month), ["2026-04-01", "2026-12-01", "2027-01-01", "2027-03-01", "2027-04-01", "2026-03-01", "2026-11-01"]);
 assert.throws(() => api.month("Grand Total"));

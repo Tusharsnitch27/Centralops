@@ -1,6 +1,7 @@
 import { addDays, addMonths, fmtDate, today } from "@/lib/dates";
 import { monthlyPay } from "../functions/costBase";
 import "server-only";
+import { memo } from "../memo";
 import { q } from "../db";
 import { currentSnapshot } from "./queries";
 import { otState, perDe, priceUnits, recurringMonth, splitDay, type CostLine, type MonthRate } from "./dayMath";
@@ -31,7 +32,7 @@ const ORDINARY_LR = "freight > 0 and mode not in ('FTL', 'Own vehicle') and purp
 export const courierOf = (vendor: string) => (/blitz|bigshort/i.test(vendor) ? "Blitz" : /ekart|instakart/i.test(vendor) ? "Ekart" : /shiprocket|bigfoot/i.test(vendor) ? "Shiprocket"
   : /bluedart/i.test(vendor) ? "Bluedart" : /delhivery/i.test(vendor) ? "Delhivery" : /^shadowfax$/i.test(vendor) ? "Shadowfax" : /prozo/i.test(vendor) ? "Prozo" : null);
 
-export async function dayCost(from: string, to: string, site: DaySite) {
+export const dayCost = memo(async (from: string, to: string, site: DaySite) => {
   const sites: ("South" | "North")[] = site === "Both" ? ["South", "North"] : [site];
   const months: string[] = [];
   for (let m = monthOf(from); m <= to; m = addMonths(m, 1)) months.push(m);
@@ -200,7 +201,7 @@ export async function dayCost(from: string, to: string, site: DaySite) {
       cpsB2c: null, // Bills contain monthly totals only.
       cpuB2b: lines.some((l) => l.side !== "B2C" && l.amount == null && !l.optional) ? null : split.cpuB2b };
   });
-}
+});
 export type DayCostRow = Awaited<ReturnType<typeof dayCost>>[number];
 
 /**
@@ -209,7 +210,7 @@ export type DayCostRow = Awaited<ReturnType<typeof dayCost>>[number];
  * items, B2B items (marketplace + retail). A month missing booked lines, a logistics file or S&OP daily actuals is flagged
  * incomplete and kept out of the baseline — never priced as 0.
  */
-export async function monthHistory() {
+export const monthHistory = memo(async () => {
   const snap = await currentSnapshot();
   if (!snap) return [];
   const [booked, b2c, b2b, sop] = await Promise.all([
@@ -245,4 +246,4 @@ export async function monthHistory() {
       forwardAwbs: c?.awbs ?? null, cpsB2c: c?.awbs ? c.cost / c.awbs : null,
       cpuB2b: !missing && b && volOk ? sp.cpuB2b : null, complete, missing, volOk };
   });
-}
+});

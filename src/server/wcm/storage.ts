@@ -1,4 +1,5 @@
 import "server-only";
+import { memo } from "../memo";
 import { q } from "../db";
 import { currentSnapshot, wcmMonth } from "./queries";
 import { MP_HEADCOUNT, rupees } from "./math";
@@ -23,7 +24,7 @@ export interface StorageMonth {
   categories: { category: string; avgUnits: number; bins: number; holding: number | null; perUnit: number | null }[];
 }
 
-export async function storageView(periods: string[]): Promise<{ months: StorageMonth[]; binsTakenAt: string | null }> {
+export const storageView = memo(async (periods: string[]): Promise<{ months: StorageMonth[]; binsTakenAt: string | null }> => {
   const snap = await currentSnapshot();
   const [inv, bins, inward] = await Promise.all([
     q<{ period: string; site: "South" | "North"; category: string; units: number }>(`select month::text as period, site, category, avg_units::float8 as units from wcm_inv_cat where month = any($1::date[])`, [periods]),
@@ -64,4 +65,4 @@ export async function storageView(periods: string[]): Promise<{ months: StorageM
     });
   }
   return { months, binsTakenAt: bins[0]?.taken_at ?? null };
-}
+});

@@ -1,8 +1,9 @@
 import "server-only";
+import { memo } from "../memo";
 import { q } from "../db";
 import { activeIpps } from "./daily";
 import { today } from "@/lib/dates";
-import type { SlaModel } from "@/components/aop/processing/slaSim";
+import { packCells, type SlaModel } from "@/components/aop/processing/slaSim";
 
 /** S&OP day plan view key → SLA stream (B2B Marketplace is planned per month only, so it has no day plan). */
 export const SLA_STREAMS = [
@@ -61,7 +62,7 @@ export const B2B_MP_UNITS_PER_DAY = 5000;
  * Input for the AOP › Analysis SLA headroom replay (client-side, slaSim.ts): judged SLA cells per deadline day with present DE
  * per shift and today's site IPPs. Only stages with an output feed count as work (the rest are listed with what they'd add).
  */
-export async function slaModel(): Promise<SlaModel> {
+export const slaModel = memo(async (): Promise<SlaModel> => {
   const to = today();
   const [cells, de, rate, ippS, ippN] = await Promise.all([
     q<{ deadline: string; created: string; wh: string; stream: string; units: number; late: number }>(
@@ -85,8 +86,8 @@ export async function slaModel(): Promise<SlaModel> {
   }
   return {
     from: MODEL_FROM, to, mpUnitsPerDay: B2B_MP_UNITS_PER_DAY,
-    cells: cells.map((c) => ({ ...c, func: FUNC[c.stream] ?? null })).filter((c): c is typeof c & { func: "B2C Forward" | "B2B Forward" } => c.func != null),
+    cells: packCells(cells.map((c) => ({ ...c, func: FUNC[c.stream] ?? null })).filter((c): c is typeof c & { func: "B2C Forward" | "B2B Forward" } => c.func != null), MODEL_FROM),
     de, work, unfed,
     salary: Object.fromEntries(rate.map((r) => [r.site, { monthly: r.monthly_salary, isDefault: /default/i.test(r.note ?? "") }])),
   };
-}
+});

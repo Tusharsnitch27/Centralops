@@ -1,5 +1,6 @@
 import "server-only";
 import { requireCostControl } from "../auth/grants";
+import { clearKept } from "../memo";
 import { q } from "../db";
 import { addDays, addMonths, fmtDate, monthStart, today } from "@/lib/dates";
 import { inr } from "@/lib/format";
@@ -118,11 +119,14 @@ export function fnWindow(mode: FnMode, r?: FnRange) {
 
 export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: FnRange): Promise<FunctionView> {
   await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
+  return functionViewData(fn, site, mode, r);
+}
+const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: FnRange): Promise<FunctionView> => {
   const f = FN[fn], sites: Wh[] = site === "Both" ? SITES : [site];
   const { from, to, months } = fnWindow(mode, r);
   const rowsTo = addDays(addMonths(monthStart(to), 1), -1); // whole months: the peak is the month's
   const b2b = fn === "b2b_retail" || fn === "b2b_marketplace";
-  const slaP = slaDaily(fn, sites, from, to).catch((e) => { console.error("[functions] SLA read failed", e instanceof Error ? e.message : e); return []; });
+  const slaP = slaDaily(fn, sites, from, to).catch((e) => { console.error("[functions] SLA read failed", e instanceof Error ? e.message : e); clearKept(); return []; }); // a view without its SLA isn't kept
   const [rawRows, n, cb, fallback, evenMonths, logistics, retail, lastOrder, [adhoc, notes], team] = await Promise.all([
     dailyRows(fn, monthStart(from), rowsTo, sites), norms(fn, months, sites), costBase(sites, monthStart(from), to, months),
     fn === "inwards" ? inwardFallbackDays(from, to, sites) : Promise.resolve(0),
@@ -318,4 +322,4 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   if (fn === "b2b_returns" && !hasRetailReturnDb()) grey.push("B2B Returns' SLA (receiving → processed within 2 days) comes from the Retail Return Tool, which is not connected yet (RETAIL_RETURN_DATABASE_URL), so it is blank.");
   if (fn === "inwards" && win.some((r) => r.day < "2026-09-15")) grey.push("Inward SLA comes from WAM, which starts in September 2026, so earlier days have no SLA.");
   return { fn, site, mode, points, manpowerGap: gap, logisticsGap, summary: summary.slice(0, 5), grey, scenario, pointers: pts, prepack, explain: { notes, adhoc: explainAdhoc, sharedTeam: sharedLine ?? (fn === "b2c_shopify" || fn === "b2c_marketplace" ? B2C_CUTOFFS : null) } };
-}
+});

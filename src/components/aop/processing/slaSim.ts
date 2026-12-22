@@ -9,7 +9,7 @@
 
 export interface SlaCell { deadline: string; created: string; wh: string; stream: string; func: "B2C Forward" | "B2B Forward"; units: number; late: number }
 export interface SlaModel {
-  from: string; to: string; mpUnitsPerDay: number; cells: SlaCell[];
+  from: string; to: string; mpUnitsPerDay: number; cells: string[]; // packCells
   de: { day: string; wh: string; func: string; shift: string; de: number }[];
   work: Record<string, { perUnit: number; stages: string[]; version: string | null } | null>; // key `${site}|${stream}`
   unfed: { site: string; stream: string; stage: string; ipp: number }[];
@@ -22,13 +22,25 @@ export interface LaneDay { day: string; units: number; actual: number; pred: num
 export interface Fit { n: number; rho: number | null; ratio: number | null; reliable: boolean; reason: string }
 export interface Lane { id: string; label: string; site: string; whs: string[]; func: string; days: LaneDay[]; units: number; actual: number; pred: number; peakUtil: number | null; avgUtil: number | null; noDe: number; missing: string | null }
 
+/** Cells for the browser: one string per warehouse, stream and deadline, then "hours since `from`:units:late" for each arrival hour. A tenth of the size of the rows. */
+export function packCells(cells: SlaCell[], from: string): string[] {
+  const t0 = H(`${from} 00:00`), m = new Map<string, string[]>();
+  for (const c of cells) { const k = `${c.wh}|${c.stream}|${c.func}|${c.deadline}`; (m.get(k) ?? m.set(k, []).get(k)!).push(`${H(c.created) - t0}:${c.units}${c.late ? `:${c.late}` : ""}`); }
+  return [...m].map(([k, v]) => `${k}|${v.join(",")}`);
+}
+export function unpackCells(packed: string[], from: string): (Omit<SlaCell, "created"> & { arrive: number })[] {
+  const t0 = H(`${from} 00:00`);
+  return packed.flatMap((p) => { const [wh, stream, func, deadline, v] = p.split("|") as [string, string, string, string, string];
+    return v.split(",").map((x) => { const [h, units, late] = x.split(":"); return { wh, stream, func: func as SlaCell["func"], deadline, arrive: t0 + Number(h), units: Number(units), late: Number(late ?? 0) }; }); });
+}
+
 const siteOf = (wh: string) => (wh === "NORTH" ? "North" : "South");
 const H = (s: string) => Date.parse(`${s.replace(" ", "T")}:00Z`) / 36e5; // wall-clock hours since epoch (IST read as-is)
 const dayOf = (h: number) => new Date(h * 36e5).toISOString().slice(0, 10);
 const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 /** Lanes: B2C per warehouse building (own staff), B2B Retail and B2B Marketplace per site (South = WH1 + WH2 pooled). */
-function laneOf(c: SlaCell) {
+function laneOf(c: Pick<SlaCell, "wh" | "stream" | "func">) {
   if (c.func === "B2C Forward") return { id: `B2C|${c.wh}`, label: `B2C · ${c.wh === "NORTH" ? "North" : c.wh}`, site: siteOf(c.wh), whs: c.wh === "NORTH" ? ["NORTH"] : [c.wh] };
   const site = siteOf(c.wh);
   return { id: `${c.stream}|${site}`, label: `${c.stream} · ${site}`, site, whs: site === "North" ? ["NORTH"] : ["WH1", "WH2"] };
@@ -37,8 +49,8 @@ function laneOf(c: SlaCell) {
 export function simulate(m: SlaModel, l: SlaLevers): Lane[] {
   const deIdx = new Map<string, number>();
   for (const r of m.de) { const k = `${r.day}|${r.wh}|${r.func}|${r.shift}`; deIdx.set(k, (deIdx.get(k) ?? 0) + r.de); }
-  const groups = new Map<string, { meta: ReturnType<typeof laneOf>; func: string; cells: SlaCell[]; missing: Set<string> }>();
-  for (const c of m.cells) {
+  const groups = new Map<string, { meta: ReturnType<typeof laneOf>; func: string; cells: ReturnType<typeof unpackCells>; missing: Set<string> }>();
+  for (const c of unpackCells(m.cells, m.from)) {
     const meta = laneOf(c), g = groups.get(meta.id) ?? { meta, func: c.func, cells: [], missing: new Set<string>() };
     if (c.stream !== "B2B Marketplace" && !m.work[`${meta.site}|${c.stream}`]) { g.missing.add(c.stream); groups.set(meta.id, g); continue; }
     g.cells.push(c); groups.set(meta.id, g);
@@ -68,7 +80,7 @@ export function simulate(m: SlaModel, l: SlaLevers): Lane[] {
     const jobs = cells.map((c) => {
       const wpu = isMp ? 1 / m.mpUnitsPerDay : m.work[`${meta.site}|${c.stream}`]!.perUnit / l.productivity;
       const units = c.units * l.volume;
-      return { arrive: Math.max(t0, Math.floor(H(c.created))), due: H(c.deadline), wpu, rem: units * wpu, units, actual: c.late * l.volume, lateUnits: 0, day: c.deadline.slice(0, 10), checked: false };
+      return { arrive: Math.max(t0, Math.floor(c.arrive)), due: H(c.deadline), wpu, rem: units * wpu, units, actual: c.late * l.volume, lateUnits: 0, day: c.deadline.slice(0, 10), checked: false };
     }).sort((a, b) => a.arrive - b.arrive);
     const capDay = new Map<string, number>(), workDay = new Map<string, number>();
     const end = Math.max(t0, ...jobs.map((j) => Math.ceil(j.due))) + 1;
@@ -129,7 +141,7 @@ export function fit(lane: Lane): Fit {
 if (typeof process !== "undefined" && process.argv?.[1]?.endsWith("slaSim.ts")) {
   // one B2C lane, one day: 1,000 lines due 18:00 created 09:00; 1 unit = 1/1000 DE-shift → 1 DE covers it in the day shift
   const mk = (de: number): SlaModel => ({ from: "2026-11-01", to: "2026-11-03", mpUnitsPerDay: 5000,
-    cells: [{ deadline: "2026-11-01 18:00", created: "2026-11-01 09:00", wh: "WH2", stream: "B2C Shopify", func: "B2C Forward", units: 1000, late: 0 }],
+    cells: packCells([{ deadline: "2026-11-01 18:00", created: "2026-11-01 09:00", wh: "WH2", stream: "B2C Shopify", func: "B2C Forward", units: 1000, late: 0 }], "2026-11-01"),
     de: [{ day: "2026-11-01", wh: "WH2", func: "B2C Forward", shift: "Day", de }], work: { "South|B2C Shopify": { perUnit: 1 / 1000, stages: [], version: null } }, unfed: [], salary: {} });
   const ok = simulate(mk(1), BASE_SLA)[0]!, half = simulate(mk(0.5), BASE_SLA)[0]!, cut = simulate(mk(1), { ...BASE_SLA, b2cHeads: -0.5 })[0]!;
   if (Math.round(ok.pred) !== 0 || Math.abs(ok.peakUtil! - 1) > 1e-9 || Math.abs(ok.avgUtil! - 1) > 1e-9) throw new Error(`slaSim: covered day failed ${JSON.stringify(ok)}`);

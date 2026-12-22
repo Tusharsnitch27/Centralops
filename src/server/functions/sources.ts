@@ -2,6 +2,8 @@ import "server-only";
 import { cache } from "react";
 import { Pool } from "pg";
 import { q } from "../db";
+import { memo } from "../memo";
+export { memo };
 import { addDays, addMonths, monthStart } from "@/lib/dates";
 import { processingMonth } from "../aop/processing";
 import { STREAMS, type StreamKey, type Wh } from "../aop/processingTypes";
@@ -16,21 +18,6 @@ export { FN };
  */
 export const SITES: Wh[] = ["South", "North"];
 
-/**
- * Memo across requests for TTL_MS: a Functions render needs processingMonth and the IPP set for every FY month × site (~190 queries), which
- * crawls against the remote DB. ponytail: in-process TTL cache, so edits in Processing / the IPP master show here up to 10 min later; a
- * failed load is dropped so the next render retries. Upgrade to explicit invalidation from the editing actions if that lag matters.
- */
-const TTL_MS = 10 * 60_000;
-export function memo<A extends unknown[], R>(fn: (...a: A) => Promise<R>) {
-  const m = new Map<string, { at: number; p: Promise<R> }>();
-  return (...a: A) => {
-    const key = JSON.stringify(a), hit = m.get(key);
-    if (hit && Date.now() - hit.at < TTL_MS) return hit.p;
-    const p = fn(...a); m.set(key, { at: Date.now(), p }); p.catch(() => m.delete(key));
-    return p;
-  };
-}
 /** processingMonth, memoised (dailyRows and the view both need it). */
 export const pmonth = memo(processingMonth);
 /** Months in [from, to] ("2026-04-01") with no daily inward plan, whose inward projection is the monthly plan spread evenly. */

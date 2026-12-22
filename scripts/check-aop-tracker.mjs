@@ -12,9 +12,9 @@ assert.equal(tracker(lines, ["dec"]).actual, null);
 const source = readFileSync("src/server/aop/logistics.ts", "utf8");
 const { stripTypeScriptTypes } = await import("node:module");
 const body = source.slice(source.indexOf("const norm =")).replace("export async", "async");
-const attribute = new Function("q", stripTypeScriptTypes(body) + "\nreturn logisticsAttribution;");
+const attribute = new Function("q", "memo", stripTypeScriptTypes(body.replace(/^export /gm, "")) + "\nreturn logisticsAttribution;");
 const invoice = { item: "Courier", period: "nov", bucket: "B2C", plan: 200, forecast: 100, actual: null };
-const run = attribute(async sql => sql.includes("aop_items") ? [invoice] : []);
+const run = attribute(async sql => sql.includes("aop_items") ? [invoice] : [], (fn) => fn); // results aren't kept here: the invoice changes between runs
 assert.deepEqual(await run(["nov"]), []);
 invoice.actual = 0;
 assert.equal((await run(["nov"]))[0].amount, 0);

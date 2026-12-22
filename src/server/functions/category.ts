@@ -1,5 +1,6 @@
 import "server-only";
 import { requireCostControl } from "../auth/grants";
+import { memo } from "../memo";
 import { q } from "../db";
 import { FN } from "./sources";
 import { longTailPremium } from "./math";
@@ -31,6 +32,9 @@ export interface CategoryView {
 /** B2B Retail items by order-type group per month (metric 'order_type'), in ORDER_TYPES order; null where the feed hasn't loaded them. */
 export async function orderTypeView(fn: FnKey, site: FnSite, months: string[]): Promise<Record<string, Record<string, number>> | null> {
   await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
+  return orderTypeViewData(fn, site, months);
+}
+const orderTypeViewData = memo(async (fn: FnKey, site: FnSite, months: string[]): Promise<Record<string, Record<string, number>> | null> => {
   if (fn !== "b2b_retail") return null;
   const rows = await q<{ month: string; category: string; value: number }>(
     `select month::text as month, category, sum(value)::float8 as value from fn_category_month
@@ -40,10 +44,13 @@ export async function orderTypeView(fn: FnKey, site: FnSite, months: string[]): 
   const out: Record<string, Record<string, number>> = {};
   for (const m of months) out[m] = Object.fromEntries(ORDER_TYPES.map((g) => [g, rows.find((r) => r.month === m && r.category === g)?.value ?? 0]));
   return out;
-}
+});
 
 export async function categoryView(fn: FnKey, site: FnSite, months: string[]): Promise<CategoryView | null> {
   await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
+  return categoryViewData(fn, site, months);
+}
+const categoryViewData = memo(async (fn: FnKey, site: FnSite, months: string[]): Promise<CategoryView | null> => {
   const streams = FN[fn].processed.streams, sites = site === "Both" ? ["South", "North"] : [site];
   const rows = await q<{ month: string; site: string; category: string; metric: string; value: number }>(
     `select month::text as month, site, category, metric, sum(value)::float8 as value from fn_category_month
@@ -96,4 +103,4 @@ export async function categoryView(fn: FnKey, site: FnSite, months: string[]): P
     }
   }
   return { months, units, total, shipments, issues, courier };
-}
+});

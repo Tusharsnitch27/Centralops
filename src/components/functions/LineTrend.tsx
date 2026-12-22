@@ -13,7 +13,7 @@ export function LineTrend({ data, lines, unit, picked, height = 220 }: { data: {
     <div>
       {lines.length > 1 && <div className="mb-2 flex flex-wrap gap-4 text-[12px] text-ink-3">{lines.map((l, i) => <span key={l} className="flex items-center gap-1.5"><span className="inline-block w-4 border-t-2" style={{ borderColor: COLOR[i] }} />{l}</span>)}</div>}
       <ResponsiveContainer width="100%" height={height}>
-        <LineChart data={data} margin={{ top: 12, right: 16, bottom: 0, left: 0 }}>
+        <LineChart data={data} margin={{ top: 22, right: 16, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--color-line)" />
           <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: "var(--color-line)" }} tick={{ fontSize: 11, fill: "var(--color-ink-3)" }} padding={{ left: 16, right: 16 }} />
           <YAxis tickLine={false} axisLine={false} width={52} tick={{ fontSize: 11, fill: "var(--color-ink-3)" }} tickFormatter={(v: number) => (unit === "rs" ? `₹${v}` : `${v}%`)} />
@@ -26,7 +26,9 @@ export function LineTrend({ data, lines, unit, picked, height = 220 }: { data: {
           }} />
           {lines.map((l, i) => <Line key={l} name={l} dataKey={(d: (typeof data)[number]) => d.v[l]} stroke={COLOR[i]} strokeWidth={2} connectNulls={false} isAnimationActive={false}
             dot={(p: { cx?: number; cy?: number; index?: number; payload?: (typeof data)[number] }) => p.cy == null || p.payload?.v[l] == null ? <g key={p.index} />
-              : <circle key={p.index} cx={p.cx} cy={p.cy} r={p.payload.label === picked ? 5.5 : 4} fill={COLOR[i]} stroke="var(--color-surface)" strokeWidth={2} />} />)}
+              : <g key={p.index}><circle cx={p.cx} cy={p.cy} r={p.payload.label === picked ? 5.5 : 3.5} fill={COLOR[i]} stroke="var(--color-surface)" strokeWidth={2} />
+                {p.payload.label === picked && <text x={(p.cx ?? 0) + (p.index === data.length - 1 && data.length > 1 ? 4 : 0)} y={p.cy + (lines.some((o) => o !== l && (p.payload!.v[o] ?? -Infinity) > p.payload!.v[l]!) ? 20 : -11)} textAnchor={p.index === data.length - 1 && data.length > 1 ? "end" : "middle"}
+                  className="fill-ink text-[12px] font-semibold tabular" stroke="var(--color-surface)" strokeWidth={3} paintOrder="stroke">{fmt(p.payload.v[l]!)}</text>}</g>} />)}
         </LineChart>
       </ResponsiveContainer>
     </div>

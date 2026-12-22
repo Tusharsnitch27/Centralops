@@ -1,5 +1,6 @@
 import "server-only";
 import { q } from "../db";
+import { memo } from "../memo";
 import type { StoreOrders } from "./aggregate";
 import { dearerWh, zoneClass } from "./math";
 import type { FnSite } from "./types";
@@ -18,7 +19,7 @@ const sitesOf = (site: FnSite) => (site === "Both" ? ["South", "North"] : [site]
  * Output identical to the per-order form on the local copy (FY Both, Oct–Nov South, last 30 days North). Two rulebook rows of one upload ×
  * site whose stores differ only in case or spacing resolve to the first by store (the old LIMIT 1 took either).
  */
-export async function rulebookScenario(site: FnSite, from: string, to: string): Promise<StoreOrders[]> {
+async function rulebookScenarioRaw(site: FnSite, from: string, to: string): Promise<StoreOrders[]> {
   return q<StoreOrders>(
     `with o as (select order_date, site, upper(trim(store)) as s, order_type like 'FRESH%' as fresh, placement_sla, quantity from fn_retail_order
            where order_date between $1::date - 6 and $2::date + 6 and site = any($3::text[]) and quantity is not null),
@@ -33,9 +34,8 @@ export async function rulebookScenario(site: FnSite, from: string, to: string): 
 
 /** Store orders sent by a carrier with a billed charge: the LRs whose ₹ per item can be compared between sites (openings, own vehicle and unpriced LRs can't). */
 export const RETAIL_LR = "b.purpose in ('Retail fresh allocation', 'Retail replenishment') and b.mode <> 'Own vehicle' and b.freight > 0 and b.qty > 0";
-/** Those LRs with the store's zone, as `x`. The store key is worked out once per LR before the join: inside it, it ran for every LR × zone. */
-export const RETAIL_LANES = `(with b as materialized (select b.month, b.site, b.qty, b.freight, lg_key(b.store) as key from lg_b2b b where b.month = any($1::date[]) and ${RETAIL_LR}), z as materialized (select key, zone from lg_zone)
-  select b.*, z.zone from b left join z using (key)) x`;
+/** Those LRs with the store's zone, as `x`. */
+export const RETAIL_LANES = `(select b.lr, b.month, b.site, b.qty, b.freight, z.zone from lg_b2b b left join lg_zone z on z.key = b.store_key where b.month = any($1::date[]) and ${RETAIL_LR}) x`;
 
 /**
  * Cross-zone freight (North site → SOUTH-zone store, South site → NORTH-zone store), per (month, site, zone) lane from the LR file:
@@ -44,7 +44,7 @@ export const RETAIL_LANES = `(with b as materialized (select b.month, b.site, b.
  * site: eastWest = units shipped from the dearer site that month × the lane gap to the cheaper one (dearerWh). Counted once in the combined monthly total.
  * Missing comparison rates invalidate the month.
  */
-export async function crossZone(site: FnSite, months: string[]) {
+async function crossZoneRaw(site: FnSite, months: string[]) {
   const lanes = await q<{ month: string; site: "South" | "North"; zone: string | null; qty: number; freight: number }>(
     `select month::text as month, site, zone, sum(qty)::float8 as qty, sum(freight)::float8 as freight from ${RETAIL_LANES} group by 1, 2, 3`,
     [months]);
@@ -83,3 +83,5 @@ export async function crossZone(site: FnSite, months: string[]) {
   }
   return { crossUnits, unmappedUnits, rupees, unpriced, byMonth, eastWest };
 }
+export const crossZone = memo(crossZoneRaw);
+export const rulebookScenario = memo(rulebookScenarioRaw);

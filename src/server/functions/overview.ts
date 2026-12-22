@@ -1,5 +1,6 @@
 import "server-only";
 import { requireCostControl } from "../auth/grants";
+import { clearKept, memo } from "../memo";
 import { addDays, addMonths, monthStart } from "@/lib/dates";
 import { FN, slaDaily } from "./sources";
 import { costBase, WD, type Key } from "./costBase";
@@ -46,6 +47,9 @@ export interface OverviewData {
 
 export async function functionsOverview(site: FnSite, mode: FnMode, r?: FnRange): Promise<OverviewData> {
   await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
+  return functionsOverviewData(site, mode, r);
+}
+const functionsOverviewData = memo(async (site: FnSite, mode: FnMode, r?: FnRange): Promise<OverviewData> => {
   const { from, to, months } = fnWindow(mode, r), sites = site === "Both" ? SITES : [site as Site];
   const days: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
@@ -82,7 +86,7 @@ export async function functionsOverview(site: FnSite, mode: FnMode, r?: FnRange)
   const window = Object.fromEntries(ROWS.map((k) => [k, agg(k, days)])) as Record<Key, Agg>;
   // each function's SLA over the window (same rule and sources as its page)
   const fns = Object.keys(OVERVIEW_FN) as FnKey[];
-  const slas = await Promise.all(fns.map((f) => slaDaily(f, sites, from, to).catch(() => [])));
+  const slas = await Promise.all(fns.map((f) => slaDaily(f, sites, from, to).catch(() => { clearKept(); return []; })));
   fns.forEach((f, i) => { window[f].sla = slaShare(slas[i]!).pct; });
 
   // shared pools: the department's heads (counted once) and each function's part, which add back to it
@@ -104,7 +108,7 @@ export async function functionsOverview(site: FnSite, mode: FnMode, r?: FnRange)
   gaps.push("Attendance arrives as counts per day and department, with no employee IDs, so a distinct employee count is not available.");
   const last = addDays(addMonths(monthStart(to), 1), -1);
   return { mode, site, from, to, mtd: to < last ? to.slice(0, 7) : null, periods, window, pools, months: monthRows, gaps };
-}
+});
 
 export const FN_LABEL = (k: Key) => (k === "support" ? "Support (inventory, ops & logistics, admin)" : k === "total" ? "Warehouse total" : FN[k].label);
 export { poolShare };

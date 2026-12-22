@@ -1,5 +1,6 @@
 import "server-only";
 import { requireCostControl } from "../auth/grants";
+import { memo } from "../memo";
 import { q } from "../db";
 import { addDays, addMonths, monthStart } from "@/lib/dates";
 import { costBase, type Key } from "./costBase";
@@ -52,6 +53,9 @@ async function planHeadsBy(sites: Site[], from: string, to: string, months: stri
 /** Actual vs needed heads and ₹ per function per day. ₹ = heads × the site-month rate (costBase), ₹ per item only over covered days (the Overview's rule). */
 export async function dayOnDay(site: FnSite, from: string, to: string): Promise<DodData> {
   await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
+  return dayOnDayData(site, from, to);
+}
+const dayOnDayData = memo(async (site: FnSite, from: string, to: string): Promise<DodData> => {
   const sites = site === "Both" ? SITES : [site], months = monthsOf(from, to);
   const proj = new Map<string, number | null>();
   const [cb, plan, deploys, avail, roles, work] = await Promise.all([
@@ -123,7 +127,7 @@ export async function dayOnDay(site: FnSite, from: string, to: string): Promise<
     return { site, heads: xs.length ? xs.reduce((a, x) => a + x.heads, 0) / xs.length : null, cost: sumAll(xs.map((x) => x.cost)), days: xs.length, named: r?.named ?? 0, mixed: r?.mixed ?? 0 };
   });
   return { pay, days, rows, deploys, allocations, inventory, excluded, availability: avail };
-}
+});
 
 /** Deployments per day, receiving site and department pair (attendance strings mapped through mp_site_map / mp_func_map). */
 export const deploymentsFor = (sites: Site[], from: string, to: string) =>

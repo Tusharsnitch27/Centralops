@@ -1,4 +1,5 @@
 import "server-only";
+import { memo } from "../memo";
 import { one, q, type RunQ } from "../db";
 import { sfQuery } from "../snowflake";
 import { today } from "@/lib/dates";
@@ -138,10 +139,10 @@ async function aopPlans() {
      from aop_items i join aop_period_values v on v.item_id = i.id where i.section_id in (select id from pk)`);
 }
 
-export async function packagingMonths() {
+export const packagingMonths = memo(async () => {
   return q<{ period: string; status: string; source: string; closed_at: string | null; aop_written_at: string | null }>(
     `select period::text, status, source, closed_at::text, aop_written_at::text from pkg_months order by period desc`);
-}
+});
 
 /** One month: per AOP line plan vs actual (MTD + projection while open), day by day, and by package type. */
 export async function packagingMonth(period: string) {

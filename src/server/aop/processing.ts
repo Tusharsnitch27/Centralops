@@ -1,4 +1,5 @@
 import "server-only";
+import { memo } from "../memo";
 import { q } from "../db";
 import { actualMpOf, b2bReturnsSplit, computeRow, matchIpp, passShare, rollupStream, ruleSplit, splitTotal } from "./processingMath";
 import { MP_HEADCOUNT } from "../wcm/math";
@@ -118,7 +119,7 @@ async function storedAssign(period: string, wh: Wh) {
 const isRunning = (period: string) => period >= `${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7)}-01`;
 const usesAttendance = (period: string, dataDays: number) => dataDays > 0 && (isRunning(period) || dataDays / daysIn(period) >= 0.9);
 
-export async function processingMonth(period: string, warehouse: Wh): Promise<ProcessingMonth> {
+export const processingMonth = memo(async (period: string, warehouse: Wh): Promise<ProcessingMonth> => {
   const [allNs, sh, vol, att, stored] = await Promise.all([norms(period, warehouse), sheet(period, warehouse), sopVolumes(period, warehouse), attendance(period, warehouse), storedAssign(period, warehouse)]);
   // "Inventory · Capacity" is the sheet's fixed monthly warehouse lump (₹13.4 L South, ₹14 L North, entered as 1 head × the lump):
   // rent / space, not manpower — it is booked under Warehousing, so it stays out of planned and actual manpower (22 Nov 2026)
@@ -185,7 +186,7 @@ export async function processingMonth(period: string, warehouse: Wh): Promise<Pr
     },
     actualDays: useAttendance ? { days: att.dataDays, of: daysIn(period) } : null, shares,
   };
-}
+});
 
 /** Department heads (attendance) and their split to stream × process. unassigned = heads not yet confirmed by the warehouse lead. */
 export async function mpAssignments(period: string, warehouse: Wh): Promise<MpAssignment[]> {
@@ -224,7 +225,7 @@ export async function proposeAssignments(period: string, warehouse: Wh) {
  */
 /** AOP lines the Cost Master sync adds for booked manpower (costMasterSync.ts). */
 const MP_LINES = ["Monthly Manpower Cost", "Monthly OT"];
-export async function warehouseAttribution(months: string[]): Promise<AttributionRow[]> {
+export const warehouseAttribution = memo(async (months: string[]): Promise<AttributionRow[]> => {
   const lines = await q<{ item: string; section: string; period: string; plan: number | null; forecast: number | null; actual: number | null }>(
     `select i.name as item, s.name as section, v.period::text as period, v.plan::float8 as plan, v.forecast::float8 as forecast, v.actual::float8 as actual
      from aop_items i join aop_sections s on s.id = i.section_id join aop_sections p on p.id = s.parent_id
@@ -282,4 +283,4 @@ export async function warehouseAttribution(months: string[]): Promise<Attributio
     } else out.push(...mp.map((r) => ({ ...r, key: `${r.key} · estimate (no booked manpower for the month)` })));
   }
   return out;
-}
+});

@@ -1,6 +1,7 @@
 import "server-only";
 import { Pool, types, type PoolClient } from "pg";
 import { MIGRATIONS } from "./migrations";
+import { clearKept, writesSource } from "../memo";
 
 // DATE stays a 'YYYY-MM-DD' string (no timezone shifting); NUMERIC / BIGINT come back as numbers.
 types.setTypeParser(1082, (v) => v);
@@ -96,6 +97,8 @@ export async function q<T = Row>(text: string, params: unknown[] = []): Promise<
     // a pooled connection dropped by the server (restart, idle reap): retry once on a fresh one
     if (!isConnError(e)) throw e;
     return (await pool().query(text, params)).rows as T[];
+  } finally {
+    if (writesSource(text)) clearKept();
   }
 }
 
@@ -123,14 +126,17 @@ export async function tx<R>(fn: (t: Tx) => Promise<R>): Promise<R> {
     if (!isConnError(e)) throw e;
     c = await pool().connect();
   }
+  let wrote = false;
+  const run = async (text: string, params: unknown[]) => { wrote ||= writesSource(text); return (await c.query(text, params)).rows; };
   const t: Tx = {
-    q: async <T,>(text: string, params: unknown[] = []) => (await c.query(text, params)).rows as T[],
-    one: async <T,>(text: string, params: unknown[] = []) => ((await c.query(text, params)).rows[0] as T) ?? null,
+    q: async <T,>(text: string, params: unknown[] = []) => (await run(text, params)) as T[],
+    one: async <T,>(text: string, params: unknown[] = []) => ((await run(text, params))[0] as T) ?? null,
   };
   try {
     await c.query("begin");
     const r = await fn(t);
     await c.query("commit");
+    if (wrote) clearKept(); // after the commit, so nothing read before it is kept
     return r;
   } catch (e) {
     await c.query("rollback").catch(() => {});
