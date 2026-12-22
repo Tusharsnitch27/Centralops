@@ -26,8 +26,7 @@ const mons = (ms: string[]) => [...new Set(ms.map(mon))].join(", ");
 /** B2B feed vendor → LR and RVP bill partner */
 const partnerOf = (v: string) => (/mudita/i.test(v) ? "Mudita" : /movemate/i.test(v) ? "Movemate" : /bluedart/i.test(v) ? "Bluedart" : /ekart/i.test(v) ? "Ekart" : v);
 /** LRs of a store opening, ad-hoc run, full truck or own vehicle say nothing about an ordinary dispatch's rate */
-const ONE_OFF_LR = "nso|ad-?hoc|ftl|transfer|own vehicle|(^|[^a-z])ist([^a-z]|$)|hq";
-const HYPER = "Blitz Hyperlocal (Q-Com)";
+const ORDINARY_LR = "freight > 0 and mode not in ('FTL', 'Own vehicle') and purpose not in ('New store opening', 'Ad hoc', 'Warehouse transfer', 'Inter-store transfer', 'HQ transfer')";
 /** working-file courier names ↔ shipment feed vendor names */
 export const courierOf = (vendor: string) => (/blitz|bigshort/i.test(vendor) ? "Blitz" : /ekart|instakart/i.test(vendor) ? "Ekart" : /shiprocket|bigfoot/i.test(vendor) ? "Shiprocket"
   : /bluedart/i.test(vendor) ? "Bluedart" : /delhivery/i.test(vendor) ? "Delhivery" : /^shadowfax$/i.test(vendor) ? "Shadowfax" : /prozo/i.test(vendor) ? "Prozo" : null);
@@ -41,8 +40,8 @@ export async function dayCost(from: string, to: string, site: DaySite) {
   const snap = await currentSnapshot();
   const [{ monthCost }, mp, rates, ot, wh, vol, pkg, ships, b2cBill, lrRates, rvpBill, aopBill, qcVol, otRuns] = await Promise.all([
     monthlyPay(sites, months, to),
-    q<{ day: string; site: string; fn: string | null; de: number }>(
-      `select d.day::text as day, sm.warehouse as site, fm.department as fn, sum(d.heads)::float8 as de from mp_daily d
+    q<{ day: string; site: string; fn: string | null; de: number; excluded: number }>(
+      `select d.day::text as day, sm.warehouse as site, fm.department as fn, sum(d.heads)::float8 as de, sum(d.excluded)::float8 as excluded from mp_ops_daily d
          join mp_site_map sm on sm.site = d.site and sm.warehouse = any($3::text[]) left join mp_func_map fm on fm.func = d.func
         where d.day between $1 and $2 group by 1, 2, 3`, [from, to, sites]),
     q<{ site: string; effective_from: string; monthly_salary: number; days_basis: number; ot_hourly: number | null; note: string | null }>(
@@ -66,8 +65,8 @@ export async function dayCost(from: string, to: string, site: DaySite) {
          from aop_channel_volume where family = 'logistics' and metric like '%:%' and day between $1 and $2 group by 1, 2, 3, 4, 5, 6`, [back10, to]),
     q<{ courier: string; month: string; cost: number; awbs: number | null }>(
       `select courier, month::text as month, sum(cost)::float8 as cost, sum(awbs) filter (where type = 'FWD')::float8 as awbs from lg_b2c_month group by 1, 2`),
-    q<MonthRate>(`select partner || '|' || site as key, month::text as month, (sum(freight) / nullif(count(freight), 0))::float8 as rate
-         from lg_b2b_lr where coalesce(category, '') !~* $1 group by 1, 2`, [ONE_OFF_LR]),
+    q<MonthRate>(`select partner || '|' || site as key, month::text as month, (sum(freight) / count(*))::float8 as rate
+         from lg_b2b where ${ORDINARY_LR} group by 1, 2`),
     q<{ partner: string; month: string; flow: string; amount: number; lrs: number | null }>(
       `select partner, month::text as month, flow, sum(amount)::float8 as amount, sum(lrs)::float8 as lrs from lg_rvp_month where amount is not null group by 1, 2, 3`),
     q<{ item: string; month: string; amount: number }>(
@@ -89,12 +88,6 @@ export async function dayCost(from: string, to: string, site: DaySite) {
   // Q-Com couriers bill per month only: AOP booked amount ÷ the feed's shipments of the same month
   const qcRates: MonthRate[] = qcVol.map((v) => { const a = aopBill.filter((x) => x.item === v.vendor && x.month === v.month); return { key: v.vendor, month: v.month, rate: a.length && v.n ? a.reduce((t, x) => t + x.amount, 0) / v.n : null }; });
   const rvpRates: MonthRate[] = rvpBill.filter((r) => /return/i.test(r.flow)).map((r) => ({ key: partnerOf(r.partner), month: r.month, rate: r.lrs ? r.amount / r.lrs : null }));
-  // the shipment feed calls both Blitz services "Blitz": its AWBs follow the latest bill's own split of the two
-  const hyperShare = (m: string) => {
-    const at = b2cBill.filter((r) => (r.courier === "Blitz" || r.courier === HYPER) && r.month <= m && r.awbs), last = at.map((r) => r.month).sort().at(-1), of = at.filter((r) => r.month === last);
-    const all = of.reduce((t, r) => t + r.awbs!, 0);
-    return all ? of.filter((r) => r.courier === HYPER).reduce((t, r) => t + r.awbs!, 0) / all : 0;
-  };
   /** latest month ≤ m of a monthly bill, spread over that month's days */
   const spread = (rows: { month: string; amount: number }[], m: string) => {
     const last = rows.map((r) => r.month).filter((x) => x <= m).sort().at(-1);
@@ -104,15 +97,12 @@ export async function dayCost(from: string, to: string, site: DaySite) {
   const retDays = ships.filter((r) => r.kind === "return_pickup" && r.vendor !== "No pickup").map((r) => r.day).sort();
   const returnsRead = (d: string) => retDays.length > 0 && retDays[0]! <= d && retDays.at(-1)! >= d;
   const merge = (us: { key: string; n: number }[]) => [...us.reduce((m, u) => m.set(u.key, (m.get(u.key) ?? 0) + u.n), new Map<string, number>())].map(([key, n]) => ({ key, n }));
-  const quickRates = [...qcRates, ...b2cRates.filter((r) => r.key === HYPER)];
   /** One day's B2C forward AWBs by courier, website and Q-Com apart. full = the feed holds at least half of the day's dispatched website orders. */
   const courierDay = (d: string) => {
-    const rows = ships.filter((r) => r.day === d && !r.b2b && r.kind === "shipments"), blitz = hyperShare(monthOf(d)), regular: { key: string; n: number }[] = [], quick: { key: string; n: number }[] = [];
+    const rows = ships.filter((r) => r.day === d && !r.b2b && r.kind === "shipments"), regular: { key: string; n: number }[] = [], quick: { key: string; n: number }[] = [];
     for (const r of rows) {
-      const c = r.qcom ? null : courierOf(r.vendor);
       if (r.qcom) quick.push({ key: r.vendor, n: r.n });
-      else if (c === "Blitz") { regular.push({ key: c, n: r.n * (1 - blitz) }); quick.push({ key: HYPER, n: r.n * blitz }); }
-      else regular.push({ key: c ?? r.vendor, n: r.n });
+      else regular.push({ key: courierOf(r.vendor) ?? r.vendor, n: r.n });
     }
     const orders = vol.filter((r) => r.day === d && r.event === "shipments" && r.stream === "B2C Shopify").reduce((t, r) => t + r.qty, 0), n = rows.reduce((t, r) => t + r.n, 0);
     return { regular: merge(regular), quick: merge(quick), orders, full: n > 0 && n >= orders / 2 };
@@ -126,8 +116,10 @@ export async function dayCost(from: string, to: string, site: DaySite) {
     const pay = (s: string) => monthCost.get(`${s}|${monthOf(day)}`);
     const estimatedSites = sites.filter((s) => pay(s)?.basis !== "booked");
     if (!present.length) lines.push({ key: "mp", label: "Manpower", amount: null, basis: "missing", note: "No attendance captured (starts 29 Oct 2026)", side: "shared" });
-    for (const side of ["B2C", "B2B", "shared"] as const) {
-      const rs = present.filter((r) => (side === "B2C" ? B2C_FN.includes(r.fn ?? "") : side === "B2B" ? B2B_FN.includes(r.fn ?? "") : ![...B2C_FN, ...B2B_FN].includes(r.fn ?? "")));
+    // housekeeping, security and drivers are paid from the same payroll but are not operational staff: their own line, so no team absorbs them
+    for (const part of ["B2C", "B2B", "shared", "excluded"] as const) {
+      const side = part === "excluded" ? "shared" : part;
+      const rs = part === "excluded" ? present.filter((r) => r.excluded > 0).map((r) => ({ ...r, de: r.excluded })) : present.filter((r) => (side === "B2C" ? B2C_FN.includes(r.fn ?? "") : side === "B2B" ? B2B_FN.includes(r.fn ?? "") : ![...B2C_FN, ...B2B_FN].includes(r.fn ?? "")));
       if (!rs.length) continue;
       let amt = 0, de = 0; const notes: string[] = [];
       for (const s of sites) {
@@ -144,7 +136,7 @@ export async function dayCost(from: string, to: string, site: DaySite) {
         amt += d * perDe(r.monthly_salary, r.days_basis); de += d;
         notes.push(`${s} ₹${r.monthly_salary.toLocaleString("en-IN")} / ${r.days_basis} d${/default/i.test(r.note ?? "") ? " (default rate)" : ""}`);
       }
-      lines.push({ key: `mp:${side}`, label: `Manpower · ${side === "shared" ? "inward, inventory, ops, admin" : side}`, amount: Number.isNaN(amt) ? null : amt,
+      lines.push({ key: `mp:${part}`, label: part === "excluded" ? "Housekeeping, security and drivers" : `Manpower · ${side === "shared" ? "inward, inventory, ops, admin" : side}`, amount: Number.isNaN(amt) ? null : amt,
         basis: Number.isNaN(amt) ? "missing" : rs.some(r => pay(r.site)?.basis !== "booked") ? "estimate" : "booked",
         note: `${Math.round(de * 10) / 10} days of attendance × ${notes.join(", ")}`, side });
     }
@@ -175,11 +167,11 @@ export async function dayCost(from: string, to: string, site: DaySite) {
       const c = courierDay(day);
       if (c.full) {
         freight("lg:b2c", "B2C couriers", "B2C", c.regular, b2cRates, "forward AWBs × each courier's all-in cost per forward AWB", "No courier shipments that day", true);
-        freight("lg:qcom", "Quick commerce couriers", "B2C", c.quick, quickRates, "shipments", "No quick-commerce shipments that day", true);
+        freight("lg:qcom", "Quick commerce couriers", "B2C", c.quick, qcRates, "shipments", "No quick-commerce shipments that day", true);
       } else {
         // the courier feed runs a few days behind dispatch: recent cost per dispatched order × the day's dispatched orders
         const past = feedDays.filter((d) => d < day && courierDay(d).full).slice(-7), orders = past.reduce((t, d) => t + courierDay(d).orders, 0);
-        for (const [key, label, which, rates] of [["lg:b2c", "B2C couriers", "regular", b2cRates], ["lg:qcom", "Quick commerce couriers", "quick", quickRates]] as const) {
+        for (const [key, label, which, rates] of [["lg:b2c", "B2C couriers", "regular", b2cRates], ["lg:qcom", "Quick commerce couriers", "quick", qcRates]] as const) {
           const cost = past.reduce((t, d) => t + (priceUnits(courierDay(d)[which], rates, monthOf(d)).amount ?? 0), 0), ok = c.orders > 0 && orders > 0 && cost > 0;
           lines.push({ key, label, side: "B2C", amount: ok ? (cost / orders) * c.orders : null, basis: ok ? "estimate" : "missing", units: 0,
             note: ok ? `Courier feed not complete for the day. ${c.orders.toLocaleString("en-IN")} website orders dispatched × ₹${(cost / orders).toFixed(2)}, the average of ${past.length} days to ${fmtDate(past.at(-1)!)}` : "No shipment feed for the day" });
@@ -224,7 +216,7 @@ export async function monthHistory() {
     q<{ period: string; family: string; amount: number; missing: number }>(
       `select period::text as period, family, coalesce(sum(amount), 0)::float8 as amount, count(*) filter (where amount is null)::int as missing
          from wcm_source_line where snapshot_id = $1 and basis = 'actual' and family in ('warehousing','manpower','ot','packaging') group by 1, 2`, [snap.id]),
-    q<{ month: string; cost: number; awbs: number }>(`select month::text as month, sum(cost)::float8 as cost, sum(awbs) filter (where type = 'FWD')::float8 as awbs from lg_b2c_month where courier <> 'Blitz Hyperlocal (Q-Com)' group by 1`),
+    q<{ month: string; cost: number; awbs: number }>(`select month::text as month, sum(cost)::float8 as cost, sum(awbs) filter (where type = 'FWD')::float8 as awbs from lg_b2c_month group by 1`),
     q<{ month: string; freight: number; lrs: number }>(`select month::text as month, sum(freight)::float8 as freight, count(*)::int as lrs from lg_b2b_lr group by 1`),
     q<{ month: string; days: number; b2c_orders: number; b2c_items: number; b2b_items: number }>(
       `select date_trunc('month', day)::date::text as month, count(distinct day)::int as days, coalesce(sum(orders) filter (where feed = 'b2c'), 0)::float8 as b2c_orders,

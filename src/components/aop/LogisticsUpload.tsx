@@ -15,9 +15,9 @@ const many = (k: number, one: string, more: string) => `${n(k)} ${k === 1 ? one 
 const months = (r: Result) => r.controls.map((c) => fmtMonth(c.period)).join(", ");
 
 const FILES: { kind: Kind; label: string; accept: string; format: string }[] = [
-  { kind: "b2c", label: "B2C courier bills", accept: ".xlsx", format: "Excel (.xlsx) with a RAW sheet: Month, Courier, Shipment Type, AWB No, Billed Cost, Quantity" },
-  { kind: "b2b", label: "B2B freight by LR", accept: ".xlsx", format: "Excel (.xlsx) with a DATA sheet, one row per LR: Month, Partner, LR, Box, QTY, Facility, Store, Charged Weight, Freight Charged. A BLR Own vehicle sheet is optional" },
-  { kind: "rvp", label: "Store returns and marketplace trucks", accept: ".xlsx", format: "Excel (.xlsx) with a Summary sheet: one block per partner, one row per month" },
+  { kind: "b2c", label: "B2C courier bills", accept: ".xlsx", format: "Excel (.xlsx) with a RAW sheet: Month, Courier, Shipment Type (FWD, RTO, DTO, or OTHER for fees), AWB No, Billed Cost, Quantity. A Delhivery Heavy sheet lists shipments awaiting an invoice" },
+  { kind: "b2b", label: "B2B freight by LR", accept: ".xlsx", format: "Excel (.xlsx) with a DATA sheet, one row per LR: Month, Partner, LR, Box, QTY, Facility, Store, Charged Weight, Freight Charged. BLR Own vehicle and Held and coverage sheets are optional" },
+  { kind: "rvp", label: "Store returns and marketplace trucks", accept: ".xlsx", format: "Excel (.xlsx) with a Summary sheet: one block per carrier, flow and direction, one row per month" },
   { kind: "b2ccat", label: "B2C courier cost by category", accept: ".csv", format: "The CSV made by scripts/courier-category.mjs: month, channel, courier, group, shipments, cost" },
 ];
 
@@ -78,18 +78,36 @@ function Outcome({ r, name, done, actions }: { r: Result; name: string; done: bo
           <td className="font-medium">{fmtMonth(c.period)}</td><td className="text-right tabular">{c.previous ? n(c.previous.rows) : "New month"}</td><td className="text-right tabular">{rs(c.previous?.amount)}</td>
           <td className="text-right tabular">{n(c.rows)}</td><td className="text-right tabular">{rs(c.amount)}</td><td className="text-right tabular">{c.previous?.amount == null || c.amount == null ? "—" : rs(c.amount - c.previous.amount)}</td></tr>)}</tbody>
       </table></div>
+      <details className="mt-2" open={!done}><summary className="cursor-pointer font-medium text-ink-2">What the months hold</summary><Parts now={r.partsBefore} file={r.parts} done={done} /></details>
       <ul className="mt-2 space-y-1 text-ink-3">
         {!done && fewer.length > 0 && <li className="font-medium text-bad">{fewer.map((c) => fmtMonth(c.period)).join(", ")} would lose rows. Check that the file holds every partner.</li>}
         {missing > 0 && <li className="text-warn">{many(missing, "row has", "rows have")} no billed amount.</li>}
         {r.noSite.rows > 0 && <li className="text-warn">{many(r.noSite.rows, "LR has", "LRs have")} a facility that is neither South nor North, {rs(r.noSite.amount)}.</li>}
+        {r.pending.length > 0 && <li><details><summary className="cursor-pointer text-warn">{many(r.pending.reduce((t, x) => t + x.items, 0), "item is", "items are")} listed outside the billed total. {r.pending.some((x) => x.amount != null) ? `${rs(r.pending.reduce((t, x) => t + (x.amount ?? 0), 0))} held` : "Not priced"}</summary>
+          <ul className="mt-1 pl-4">{r.pending.map((x) => <li key={x.cell}>{x.label}{x.ref && ` ${x.ref}`}: {x.items > 1 ? `${n(x.items)} shipments` : ""} {x.amount == null ? "no amount" : rs(x.amount)}. {x.reason}</li>)}</ul></details></li>}
+        {r.reversed.map((x) => <li key={`r${x.period}`}>AOP {x.line}, {fmtMonth(x.period)}: {rs(x.from)} posted by an earlier file {done ? "was" : "will be"} taken back out.</li>)}
+        {r.corrected.map((x) => <li key={`c${x.line}${x.period}`}>AOP {x.line}, {fmtMonth(x.period)}: {rs(x.from)} posted by an earlier file {done ? "became" : "becomes"} {rs(x.to)}.</li>)}
         {r.filled > 0 && <li>{r.filled} empty AOP {r.filled === 1 ? "cell" : "cells"} {done ? "filled" : "will be filled"}.</li>}
         {r.unmapped.length > 0 && <li><details><summary className="cursor-pointer text-warn">{many(r.unmapped.length, "charge has", "charges have")} no AOP line, {rs(r.unmapped.reduce((t, x) => t + Number(x.cost), 0))}</summary>
           <ul className="mt-1 pl-4">{r.unmapped.map((x) => <li key={x.cell}>{fmtMonth(x.month)}, {x.courier} {x.type}: {rs(x.cost)}</li>)}</ul></details></li>}
         {r.differences.length > 0 && <li><details><summary className="cursor-pointer">{many(r.differences.length, "AOP figure differs", "AOP figures differ")} from the file. AOP {done ? "was kept" : "will be kept"}</summary>
           <ul className="mt-1 pl-4">{r.differences.map((x) => <li key={x.period + x.line}>{fmtMonth(x.period)}, {x.line}: AOP {rs(x.booked)}, file {rs(x.billed)}</li>)}</ul></details></li>}
-        {!missing && !fewer.length && !r.noSite.rows && !r.filled && !r.unmapped.length && !r.differences.length && <li>No problems found.</li>}
+        {!missing && !fewer.length && !r.noSite.rows && !r.filled && !r.pending.length && !r.reversed.length && !r.corrected.length && !r.unmapped.length && !r.differences.length && <li>No problems found.</li>}
       </ul>
       {actions}
     </div>
+  );
+}
+
+/** Each part of the months beside what is stored now, largest amount first. */
+function Parts({ now, file, done }: { now: Result["parts"]; file: Result["parts"]; done: boolean }) {
+  const rows = [...file.map((f) => ({ f, b: now.find((x) => x.label === f.label) })), ...now.filter((b) => !file.some((f) => f.label === b.label)).map((b) => ({ f: undefined, b }))];
+  const num = (v: number | null | undefined) => (v == null ? "—" : n(v));
+  return (
+    <div className="mt-1 overflow-x-auto"><table className="table-base min-w-[520px]">
+      <thead><tr><th>Part</th><th className="text-right">Count {done ? "before" : "now"}</th><th className="text-right">₹ {done ? "before" : "now"}</th><th className="text-right">Count in file</th><th className="text-right">₹ in file</th></tr></thead>
+      <tbody>{rows.map(({ f, b }) => <tr key={(f ?? b)!.label}><td className="whitespace-nowrap">{(f ?? b)!.label}</td><td className="text-right tabular">{num(b?.count)}</td><td className="whitespace-nowrap text-right tabular">{rs(b?.amount)}</td>
+        <td className="text-right tabular">{num(f?.count)}</td><td className="whitespace-nowrap text-right tabular">{rs(f?.amount)}</td></tr>)}</tbody>
+    </table></div>
   );
 }

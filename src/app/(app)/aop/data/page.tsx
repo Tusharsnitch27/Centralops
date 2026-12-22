@@ -5,7 +5,9 @@ import { AopHeader } from "@/components/aop/AopNav";
 import { monLabel, Section } from "@/components/aop/processing/bits";
 import { MapDrawer, RuleDecision } from "@/components/aop/warehouse/MapDrawer";
 import { LogisticsUpload } from "@/components/aop/LogisticsUpload";
+import { LogisticsRepair } from "@/components/aop/LogisticsRepair";
 import { MpRateForm } from "@/components/aop/MpRateForm";
+import { AvailabilityForm } from "@/components/aop/AvailabilityForm";
 import { AssignManpower } from "@/components/aop/processing/AssignManpower";
 import { canManage, requireUser } from "@/server/auth";
 import { q } from "@/server/db";
@@ -30,12 +32,13 @@ const r2 = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ?
 export default async function DataPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const u = await requireUser();
-  const [cycles, cycle, snap, diffs, src, rates, pmonths] = await Promise.all([listCycles(), resolveCycle(sp.cycle), currentSnapshot(), costMasterDiffs(),
+  const [cycles, cycle, snap, diffs, src, rates, pmonths, avail] = await Promise.all([listCycles(), resolveCycle(sp.cycle), currentSnapshot(), costMasterDiffs(),
     q<{ k: string; s: string | null }>(// source = "file · ISO time": the newest by time, not by name (seeded rows carry no time)
       [["b2c", "lg_b2c_month"], ["b2b", "lg_b2b_lr"], ["rvp", "lg_rvp_month"], ["b2ccat", "lg_b2c_cat"]].map(([k, t]) => `select '${k}' as k, (select source from ${t} order by substring(source from '[0-9-]{10}T[0-9:.]+Z$') desc nulls last, source limit 1) as s`).join(" union all ")),
     q<{ site: string; effective_from: string; monthly_salary: number; days_basis: number; ot_hourly: number | null; note: string | null }>(
       `select site, effective_from::text, monthly_salary::float8, days_basis, ot_hourly::float8, note from wcm_mp_rate order by site, effective_from desc`),
-    processingMonths()]);
+    processingMonths(),
+    q<{ value: Record<string, number> }>(`select value from app_settings where key = 'staffing.availability'`).then((r) => r[0]?.value ?? {})]);
   const manage = canManage(u);
   const qs = cycle && cycles.length > 1 ? `?cycle=${cycle.id}` : "";
   const header = <AopHeader active="data" cycleId={cycle?.id ?? null} cycles={cycles} title="Data" subtitle="Entry, uploads and the controls behind the numbers" />;
@@ -79,6 +82,7 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
         {manage && <Section open title="Upload logistics bills" sub="Monthly courier and freight working files">
           <div className="p-3"><LogisticsUpload loaded={{ b2c: src.find((x) => x.k === "b2c")?.s ?? null, b2b: src.find((x) => x.k === "b2b")?.s ?? null, rvp: src.find((x) => x.k === "rvp")?.s ?? null, b2ccat: src.find((x) => x.k === "b2ccat")?.s ?? null }} /></div>
         </Section>}
+        {manage && <Section title="Correct stored logistics labels" sub="Marketplace shipments stored as store returns, and Hyperlocal kept apart from Blitz"><div className="p-3"><LogisticsRepair /></div></Section>}
 
         <Section open={diffs.length > 0} title="Owner figures that differ from the Cost Master" summary={<span className="tabular text-white/80">{diffs.length}</span>}>
           {diffs.length ? <div className="overflow-x-auto"><table className="table-base min-w-[720px]">
@@ -193,6 +197,10 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
             <tbody>{rates.map((r) => <tr key={r.site + r.effective_from}><td>{r.site}</td><td className="tabular">{r.effective_from}</td><td className="text-right tabular">{inrFull(r.monthly_salary)}</td><td className="text-right tabular">{r.days_basis}</td>
               <td className="text-right tabular">{r2(r.monthly_salary / r.days_basis)}</td><td className="text-right tabular">{r.ot_hourly == null ? "—" : r2(r.ot_hourly)}</td><td className="text-[12px] text-ink-3">{r.note}</td></tr>)}</tbody></table>
           {manage && <div className="p-3"><MpRateForm /></div>}
+        </Section>
+        <Section title="Availability" sub="Share of the people on the roster who are on shift. Sizes the roster on Cost Control">
+          <ul className="space-y-1 px-4 py-3 text-[13px]">{Object.entries(avail).sort().map(([m, v]) => <li key={m} className="tabular">From {monLabel(`${m}-01`)}: {Math.round(v * 1000) / 10} %</li>)}<li className="text-ink-3">Earlier months: 23 working days ÷ the days in the month.</li></ul>
+          {manage && <div className="p-3 pt-0"><AvailabilityForm /></div>}
         </Section>
       </div>
     </div>

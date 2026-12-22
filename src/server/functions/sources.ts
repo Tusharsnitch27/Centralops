@@ -2,10 +2,10 @@ import "server-only";
 import { cache } from "react";
 import { Pool } from "pg";
 import { q } from "../db";
-import { addDays, monthStart } from "@/lib/dates";
+import { addDays, addMonths, monthStart } from "@/lib/dates";
 import { processingMonth } from "../aop/processing";
 import { STREAMS, type StreamKey, type Wh } from "../aop/processingTypes";
-import { daysIn, placementShare, processingWeekday, stageTotal, weekdayOf } from "./aggregate";
+import { daysIn, placementShare, processingWeekday, stageTotal, weekdayOf, weekPlan } from "./aggregate";
 import { FN, type DayRow, type FnKey } from "./types";
 export { FN };
 
@@ -49,7 +49,24 @@ const k = (site: string, day: string) => `${site}|${day}`;
 const RETURNS = { b2c_returns: "b2c", b2b_returns: "b2b" } as const;
 const isReturns = (fn: FnKey): fn is keyof typeof RETURNS => fn in RETURNS;
 
-/** Daily projection per site: S&OP daily plan, the monthly plan spread evenly (B2B Marketplace, Returns; Inwards before its daily plan), or the rulebook (B2B Retail). */
+/** The weekdays the rulebook upload in force on a day puts store work on, per site: Σ store quantities by handover slot (6 PM = that day, 5 AM = the day before). */
+async function rulebookDays(to: string) {
+  const rows = await q<{ upload: string; site: string; fq: number | null; rq: number | null; fresh_tat: string | null; rpl_tat: string | null }>(
+    `select upload_date::text as upload, site, fresh_qty::float8 as fq, rpl_qty::float8 as rq, fresh_tat, rpl_tat from fn_rulebook where upload_date <= $1`, [to]);
+  const plan = new Map<string, number>(), has = new Set<string>(); // `${upload}|${site}|${weekday}`, `${upload}|${site}`
+  for (const r of rows) {
+    has.add(`${r.upload}|${r.site}`);
+    for (const [qty, tat] of [[r.fq, r.fresh_tat], [r.rq, r.rpl_tat]] as const) {
+      const wd = processingWeekday(tat);
+      if (wd && qty != null) plan.set(`${r.upload}|${r.site}|${wd}`, (plan.get(`${r.upload}|${r.site}|${wd}`) ?? 0) + qty);
+    }
+  }
+  const uploads = [...new Set(rows.map((r) => r.upload))].sort();
+  return (site: string, day: string) => { const up = uploads.filter((u) => u <= day && has.has(`${u}|${site}`)).at(-1); return up ? plan.get(`${up}|${site}|${weekdayOf(day)}`) ?? 0 : null; };
+}
+
+/** Daily projection per site: the S&OP daily plan (B2B Retail: each week's volume on the days the stores' handover calendar puts the work), or the monthly
+ *  plan spread evenly (B2B Marketplace, Returns; Inwards before its daily plan). No plan for the month → null, never 0. */
 async function projection(fn: FnKey, from: string, to: string, days: string[]): Promise<SiteDay> {
   const out: SiteDay = new Map();
   if (fn === "b2b_marketplace" || isReturns(fn)) {
@@ -62,23 +79,11 @@ async function projection(fn: FnKey, from: string, to: string, days: string[]): 
     return out;
   }
   if (fn === "b2b_retail") {
-    // the rulebook upload in force that day: Σ store quantities whose handover slot is worked on that weekday (6 PM = that day, 5 AM = the day before)
-    const rows = await q<{ upload: string; site: string; fq: number | null; rq: number | null; fresh_tat: string | null; rpl_tat: string | null }>(
-      `select upload_date::text as upload, site, fresh_qty::float8 as fq, rpl_qty::float8 as rq, fresh_tat, rpl_tat from fn_rulebook where upload_date <= $1`, [to]);
-    const plan = new Map<string, number>(); // `${upload}|${site}|${weekday}`
-    const has = new Set<string>(); // `${upload}|${site}`
-    for (const r of rows) {
-      has.add(`${r.upload}|${r.site}`);
-      for (const [qty, tat] of [[r.fq, r.fresh_tat], [r.rq, r.rpl_tat]] as const) {
-        const wd = processingWeekday(tat);
-        if (wd && qty != null) plan.set(`${r.upload}|${r.site}|${wd}`, (plan.get(`${r.upload}|${r.site}|${wd}`) ?? 0) + qty);
-      }
-    }
-    const uploads = [...new Set(rows.map((r) => r.upload))].sort();
-    for (const d of days) {
-      const up = uploads.filter((u) => u <= d).at(-1);
-      for (const s of SITES) out.set(k(s, d), up && has.has(`${up}|${s}`) ? plan.get(`${up}|${s}|${weekdayOf(d)}`) ?? 0 : null);
-    }
+    // S&OP dates about half of a week's store volume on one day; the warehouse works it across the week, to each store's handover slot
+    const first = monthOf(from), last = addDays(addMonths(monthOf(to), 1), -1);
+    const [rows, slot] = await Promise.all([q<{ day: string; south: number; north: number }>(
+      `select day::text as day, sum(south)::float8 as south, sum(north)::float8 as north from sop_plan_daily where view_key = 'retail_fwd' and day between $1 and $2 group by 1`, [first, last]), rulebookDays(to)]);
+    for (const s of SITES) for (const [d, v] of weekPlan(rows.map((r) => ({ day: r.day, qty: s === "South" ? r.south : r.north })), dayList(first, last), (day) => slot(s, day))) out.set(k(s, d), v);
     return out;
   }
   const filter = fn === "inwards" ? `view_key = 'category_inward'` : `view_key = 'b2c' and row_label ${fn === "b2c_shopify" ? "~*" : "!~*"} '^shopify'`;
@@ -119,7 +124,7 @@ export async function dailyRows(fn: FnKey, from: string, to: string, sites: Wh[]
       `select day::text as day, site, stream, event, source, sum(qty)::float8 as qty from wcm_stage_output where day between $1 and $2 and event = any($3::text[]) group by 1, 2, 3, 4, 5`, [from, to, events]),
     q<{ day: string; site: string; dept: string; heads: number }>(
       `select d.day::text as day, sm.warehouse as site, coalesce(fm.department, d.func) as dept, sum(d.heads)::float8 as heads
-       from mp_daily d join mp_site_map sm on sm.site = d.site left join mp_func_map fm on fm.func = d.func
+       from mp_ops_daily d join mp_site_map sm on sm.site = d.site left join mp_func_map fm on fm.func = d.func
        where d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2, 3`, [from, to, sites]),
     Promise.all(months.flatMap((m) => sites.map(async (s) => [k(s, m), await pmonth(m, s)] as const))).then((x) => new Map(x)),
     fn === "b2b_retail" ? q<{ day: string; site: string; sla: string | null; qty: number }>(
@@ -184,7 +189,7 @@ export const adhocRows = (fn: FnKey, sites: Wh[], months: string[]) => Promise.a
  */
 export async function sharedTeam(sites: Wh[], from: string, to: string) {
   return q<{ site: string; n: number; r: number | null; m: number | null }>(
-    `with h as (select d.day, sm.warehouse as site, sum(d.heads)::float8 as heads from mp_daily d join mp_site_map sm on sm.site = d.site
+    `with h as (select d.day, sm.warehouse as site, sum(d.heads)::float8 as heads from mp_ops_daily d join mp_site_map sm on sm.site = d.site
        left join mp_func_map fm on fm.func = d.func where coalesce(fm.department, d.func) = 'B2B Forward' and d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2),
      v as (select day, site, sum(qty) filter (where stream = 'B2B Retail')::float8 as r, sum(qty) filter (where stream = 'B2B Marketplace')::float8 as m
        from wcm_stage_output where event = 'dispatched' and day between $1 and $2 group by 1, 2)

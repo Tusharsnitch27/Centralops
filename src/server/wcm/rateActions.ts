@@ -25,3 +25,21 @@ export async function saveMpRate(site: string, effectiveFrom: string, monthlySal
     return ok(undefined, "Rate saved");
   } catch (e) { return fail(e); }
 }
+
+/** Share of the people on roll expected on shift, from a month on (admins / PMs). Used once, between roster and shift, on Cost Control. */
+export async function saveAvailability(month: string, percent: number): Promise<ActionResult> {
+  try {
+    const u = await requireUser();
+    if (!canManage(u)) throw new Error("Only admins and program managers can set availability");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("Pick the month it applies from");
+    if (!(percent >= 40 && percent <= 100)) throw new Error("Availability must be between 40 and 100 %");
+    const share = Math.round(percent * 100) / 10000;
+    const before = (await q<{ v: number | null }>(`select (value ->> $1)::float8 as v from app_settings where key = 'staffing.availability'`, [month]))[0]?.v ?? null;
+    await q(`insert into app_settings (key, value) values ('staffing.availability', jsonb_build_object($1::text, $2::numeric))
+             on conflict (key) do update set value = app_settings.value || excluded.value`, [month, share]);
+    await logActivity({ actorId: u.id, entityType: "aop_section", entityId: null, action: "staffing_availability_saved", from: before == null ? null : { month, share: before }, to: { month, share },
+      summary: `Availability from ${month}: ${percent} % of the people on roll on shift` });
+    revalidatePath("/functions", "layout"); revalidatePath("/aop/data");
+    return ok(undefined, "Availability saved");
+  } catch (e) { return fail(e); }
+}

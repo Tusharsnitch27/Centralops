@@ -34,7 +34,7 @@ export async function processProductivity(nWeeks = 6) {
       `select site, stream, stage, home_fn, ipp::float8 as ipp, feed, version, effective_from::text as eff from wcm_ipp where status = 'active' and unit in ('unit', 'box')`),
     q<{ day: string; site: string; func: string; role: string; de: number }>(
       `select day::text as day, case site when 'NORTH' then 'North' else 'South' end as site, func, role, sum(de)::float8 as de
-       from mp_role_daily where day >= $1::date and day <= $2::date group by 1, 2, 3, 4`, [from, to]),
+       from mp_role_daily where day >= $1::date and day <= $2::date and not mp_role_excluded(site, role) group by 1, 2, 3, 4`, [from, to]),
   ]);
   // IPP in effect per site × day: the latest active version effective by then (as activeIpps)
   const versions = new Map<string, { v: string; eff: string }[]>();

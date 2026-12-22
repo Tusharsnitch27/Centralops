@@ -1,15 +1,15 @@
 "use client";
 import { useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { heads as hc, inr, num } from "@/lib/format";
+import { heads1 as hc, inr, num } from "@/lib/format";
 
 /** One chart point, labelled on the server; null = missing (a gap, never 0). */
 export interface FnChartPoint { label: string; projected: number | null; received: number | null; processed: number | null; issues: number | null;
   idealHeads: number | null; actualHeads: number | null; costPerUnit: number | null; idealCostPerUnit: number | null; overlay: number | null;
   /** rulebook scenario only: heads the store orders need, as placed and on rulebook days */
-  /** idealHeads = needed heads (what the processed units needed at the norm); plan = plan heads, what the projection asked for (month view adds its average day) */
+  /** people on shift a day: planHeads = what the projection needed, idealHeads = what the processed units needed; roster = people on roll for the plan */
   planHeads?: number | null; planCostPerUnit?: number | null;
-  avgHeads?: number | null; avgCost?: number | null;
+  roster?: number | null; planCost?: number | null; actualCost?: number | null;
   neededAsIs?: number | null; neededRulebook?: number | null; asPlaced?: number | null }
 
 // one hue per meaning, shape inside it (charts.md › Color): volume = blue (bars received, line processed), plan = grey dashed,
@@ -31,7 +31,7 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
   const groups: { title: string; items: K[] }[] = [
     { title: "Volume", items: [{ label: "Projected", line: PROJ, dash: true }, { label: received, box: REC, edge: VOL }, { label: "Processed", line: PROC },
       ...(hasIssues ? [{ label: "Issues", box: ISS }] : [])] },
-    { title: "Cost", items: [{ label: "₹ / unit", line: CPU }, { label: "Needed ₹ / unit", line: CPU, dash: true }] },
+    { title: "Cost", items: [{ label: "Team ₹ / unit", line: CPU }, { label: "Planned ₹ / unit", line: CPU, dash: true }] },
     ...(hasOverlay ? [{ title: "Other", items: [{ label: overlay!, line: OVL }] }] : []),
   ];
   return (
@@ -68,8 +68,9 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
                 <Row k="Projected" v={num(p.projected)} />
                 <Row k={`${received} / processed`} v={`${num(p.received)} / ${num(p.processed)}`} />
                 {hasIssues && <Row k="Issues" v={num(p.issues)} />}
-                <Row k={`${heads}, actual / needed`} v={`${hc(p.actualHeads)} / ${hc(p.idealHeads)}`} />
-                <Row k="₹ / unit, actual / needed" v={`${r2(p.costPerUnit)} / ${r2(p.idealCostPerUnit)}`} />
+                <Row k={`${heads}, present / planned`} v={`${hc(p.actualHeads)} / ${hc(p.planHeads)}`} />
+                <Row k={`${heads}, for the work done`} v={hc(p.idealHeads)} />
+                <Row k="₹ / unit, team / planned" v={`${r2(p.costPerUnit)} / ${r2(p.planCostPerUnit ?? null)}`} />
                 {hasOverlay && <Row k={overlay!} v={p.overlay == null ? "—" : `${p.overlay.toFixed(0)}%`} />}
               </div>
             );
@@ -79,7 +80,7 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
           <Line yAxisId="u" dataKey="projected" stroke={PROJ} strokeWidth={1.5} strokeDasharray="5 4" dot={{ r: 1.5, strokeWidth: 0, fill: PROJ }} connectNulls={false} isAnimationActive={false} />
           <Line yAxisId="u" dataKey="processed" stroke={PROC} strokeWidth={2.25} dot={{ r: 2.75, strokeWidth: 0, fill: PROC }} connectNulls={false} isAnimationActive={false} />
           <Line yAxisId="r" dataKey="costPerUnit" stroke={CPU} strokeWidth={2} dot={{ r: 2.5, strokeWidth: 0, fill: CPU }} connectNulls={false} isAnimationActive={false} />
-          <Line yAxisId="r" dataKey="idealCostPerUnit" stroke={CPU} strokeWidth={1.5} strokeDasharray="5 4" dot={{ r: 1.5, strokeWidth: 0, fill: CPU }} connectNulls={false} isAnimationActive={false} />
+          <Line yAxisId="r" dataKey="planCostPerUnit" stroke={CPU} strokeWidth={1.5} strokeDasharray="5 4" dot={{ r: 1.5, strokeWidth: 0, fill: CPU }} connectNulls={false} isAnimationActive={false} />
           {hasOverlay && <Line yAxisId="p" dataKey="overlay" stroke={OVL} strokeWidth={1.5} strokeOpacity={0.8} dot={false} connectNulls={false} isAnimationActive={false} />}
         </ComposedChart>
       </ResponsiveContainer>
@@ -158,11 +159,11 @@ function FunctionTable({ data, heads, received, overlay, periodLabel }: ChartPro
     ? ([{ k: "Store orders on rulebook days", f: (d) => d.received, total: true }, { k: "Store orders as placed", f: (d) => d.asPlaced, total: true },
       { k: "Staff needed, on rulebook days", f: (d) => d.neededRulebook, fmt: hc }, { k: "Staff needed, as placed", f: (d) => d.neededAsIs, fmt: hc }] as R[])
     : [{ k: "Projected", f: (d) => d.projected, total: true }, { k: received, f: (d) => d.received, total: true }, { k: "Processed", f: (d) => d.processed, total: true },
-      { k: "Issues", f: (d) => d.issues, total: true }, { k: `${heads}, actual`, f: (d) => d.actualHeads, fmt: hc }, { k: `${heads}, needed (actual volume)`, f: (d) => d.idealHeads, fmt: hc },
-      { k: `${heads}, plan (projection)`, f: (d) => d.planHeads, fmt: hc },
-      { k: "Plan on roll, average day", f: (d) => d.avgHeads, fmt: hc }, { k: "Plan ₹ for the month, average day", f: (d) => d.avgCost, fmt: inr },
-      { k: "₹ / unit", f: (d) => d.costPerUnit, fmt: r2 }, { k: "Needed ₹ / unit (actual volume at the norm)", f: (d) => d.idealCostPerUnit, fmt: r2 },
-      { k: "Plan ₹ / projected unit", f: (d) => d.planCostPerUnit, fmt: r2 },
+      { k: "Issues", f: (d) => d.issues, total: true }, { k: `${heads}, present`, f: (d) => d.actualHeads, fmt: hc }, { k: `${heads}, planned`, f: (d) => d.planHeads, fmt: hc },
+      { k: `${heads}, for the work done`, f: (d) => d.idealHeads, fmt: hc }, { k: "Roster for the plan", f: (d) => d.roster, fmt: hc },
+      { k: "Team cost", f: (d) => d.actualCost, fmt: inr }, { k: "Staff cost for projected volume", f: (d) => d.planCost, fmt: inr },
+      { k: "Above / below plan", f: (d) => (d.actualCost == null || d.planCost == null ? null : d.actualCost - d.planCost), fmt: (v) => inr(v, { sign: true }) },
+      { k: "Team ₹ / unit", f: (d) => d.costPerUnit, fmt: r2 }, { k: "Planned ₹ / projected unit", f: (d) => d.planCostPerUnit, fmt: r2 }, { k: "₹ / unit for the work done", f: (d) => d.idealCostPerUnit, fmt: r2 },
       ...(overlay ? [{ k: overlay, f: (d: FnChartPoint) => d.overlay, fmt: pct }] : [])] as R[]).filter((r) => has(r.f));
   const sum = (r: R) => { const xs = data.map(r.f).filter((v): v is number => v != null); return xs.length ? xs.reduce((a, x) => a + x, 0) : null; };
   return (

@@ -18,9 +18,10 @@ export type MonthCost = { basis: "booked" | "calculated" | null; cost: number | 
 
 /**
  * The one manpower cost structure (Overview and every function page, Malhar M, 26 Nov 2026; payroll from the sheet in payroll.ts, else the Cost Master). Heads = attendance present per site × day ×
- * department (mp_daily), split to functions by dayCells (B2C and B2B Forward by each month's workload). ₹ per
+ * department (mp_ops_daily: housekeeping, security and drivers are out, migration 107), split to functions by dayCells (B2C and B2B Forward by each month's workload). ₹ per
  * head-day present for a site-month = booked payroll (Cost Master → AOP "Monthly Manpower Cost" + "Monthly OT") ÷ the month's head-days, else
- * the salary calculation (salary master ÷ 23, no OT). A function's cost = its head-days × that rate, so functions + support add to the total.
+ * the salary calculation (salary master ÷ 23, no OT). A function's cost = its head-days × that rate, so functions + support + the excluded roles add to the
+ * total: the rate divides by every head-day captured, so nobody else carries the excluded roles' pay.
  */
 export async function monthlyPay(sites: Site[], months: string[], through: string) {
   const firstMonth = months[0]!;
@@ -34,7 +35,7 @@ export async function monthlyPay(sites: Site[], months: string[], through: strin
     // South Oct 2026's manpower cell holds a provisional figure (seed.wcm_prov_2611: 288 heads × ₹21,983), not payroll: the salary calculation is used
     q<{ value: unknown }>(`select value from app_settings where key = 'seed.wcm_prov_2611'`),
     q<{ site: string; from: string; salary: number }>(`select site, effective_from::text as from, monthly_salary::float8 as salary from wcm_mp_rate order by effective_from`),
-    // whole months' head-days present (the rate's denominator), to yesterday
+    // whole months' head-days present (the rate's denominator), to yesterday: every role, because payroll pays them all
     q<{ site: string; month: string; hd: number }>(`select sm.warehouse as site, to_char(d.day, 'YYYY-MM') || '-01' as month, sum(d.heads)::float8 as hd
        from mp_daily d join mp_site_map sm on sm.site = d.site where d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2`, [firstMonth, full, sites]),
   ]);
@@ -63,8 +64,8 @@ export async function costBase(sites: Site[], from: string, to: string, months: 
   const firstMonth = months[0]!;
   const full = payWindowEnd(to);
   const [heads, stage, { monthCost, salaryOf, provisional }] = await Promise.all([
-    q<HeadRow>(`select d.day::text as day, sm.warehouse as site, coalesce(fm.department, d.func) as dept, sum(d.heads)::float8 as heads
-       from mp_daily d join mp_site_map sm on sm.site = d.site left join mp_func_map fm on fm.func = d.func
+    q<HeadRow & { excluded: number }>(`select d.day::text as day, sm.warehouse as site, coalesce(fm.department, d.func) as dept, sum(d.heads)::float8 as heads, sum(d.excluded)::float8 as excluded
+       from mp_ops_daily d join mp_site_map sm on sm.site = d.site left join mp_func_map fm on fm.func = d.func
        where d.day between $1 and $2 and sm.warehouse = any($3::text[]) group by 1, 2, 3`, [from, to, sites]),
     q<StageRow>(`select day::text as day, site, stream, event, source, sum(qty)::float8 as qty from wcm_stage_output
        where day between $1 and $2 and site = any($3::text[]) and event = any($4::text[]) group by 1, 2, 3, 4, 5`,
@@ -74,7 +75,7 @@ export async function costBase(sites: Site[], from: string, to: string, months: 
   const mOf = (d: string) => `${d.slice(0, 7)}-01`;
 
   // B2B and B2C Forward split by each month's workload: items dispatched ÷ units per head (IPP stages at month end), per site; fixed weights where unknown
-  const sBy = new Map<string, StageRow[]>(), hBy = new Map<string, HeadRow[]>();
+  const sBy = new Map<string, StageRow[]>(), hBy = new Map<string, (HeadRow & { excluded: number })[]>();
   for (const r of stage) sBy.set(`${r.site}|${r.day}`, [...(sBy.get(`${r.site}|${r.day}`) ?? []), r]);
   for (const h of heads) hBy.set(`${h.site}|${h.day}`, [...(hBy.get(`${h.site}|${h.day}`) ?? []), h]);
   const now = today(), b2bShare = new Map<string, Partial<Record<FnKey, number>>>();
@@ -96,5 +97,8 @@ export async function costBase(sites: Site[], from: string, to: string, months: 
     const c = cell.get(`${s}|${d}`)?.[k];
     return c && c.heads != null && c.txn != null && (k !== "total" || c.complete === true) && monthCost.get(`${s}|${mOf(d)}`)?.rate != null ? c.heads : null;
   };
-  return { at, costedHeads, monthCost, hBy, mOf, salaryOf, provisional };
+  /** Housekeeping, security and drivers on a site-day: people and ₹, for the reconciliation; null without attendance. */
+  const excluded = (s: Site, d: string) => { const hs = hBy.get(`${s}|${d}`), rate = monthCost.get(`${s}|${mOf(d)}`)?.rate; if (!hs) return null;
+    const heads = hs.reduce((a, h) => a + h.excluded, 0); return { heads, cost: rate == null ? null : heads * rate }; };
+  return { at, costedHeads, monthCost, hBy, mOf, salaryOf, provisional, excluded };
 }

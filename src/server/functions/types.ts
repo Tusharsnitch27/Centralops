@@ -12,12 +12,12 @@ export interface Point { key: string; projected: number | null; received: number
   /** ideal = what the processed units needed at the norm (units ÷ units per head + crew), over the days and units the actual ₹ covers */
   idealHeads: number | null; actualHeads: number | null; idealCost: number | null; actualCost: number | null;
   costPerUnit: number | null; idealCostPerUnit: number | null; overlay: number | null;
-  /** plan = what the projection asked for (its planned day ÷ units per head + crew) over every day; ₹ / unit on projected units */
+  /** plan = the people the projection needs on shift (aggregate.projectedStaff), daily average, over every day; ₹ / unit on projected units */
   planHeads: number | null; planCost: number | null; planCostPerUnit: number | null;
   /** units the actual ₹ per unit divides by: month = Processing's volume over the days the actual ₹ covers; day = processed */
   actualUnits: number | null;
-  /** month view only: the plan's average day (month projection ÷ calendar days ÷ units per head) and its ₹ at the site-month rate */
-  avgHeads?: number | null; avgCost?: number | null }
+  /** people to have on roll for the plan: planHeads ÷ availability */
+  roster?: number | null }
 export interface FunctionView { fn: FnKey; site: FnSite; mode: FnMode; points: Point[]; manpowerGap: GapPart[]; logisticsGap: GapPart[] | null;
   summary: string[]; grey: string[];
   /** where cost can come down: SLA, actual ₹, a team at the projected average day, what it would miss, heads by TAT */

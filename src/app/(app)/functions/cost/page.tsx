@@ -45,7 +45,7 @@ export default async function CostPage({ searchParams }: { searchParams: Promise
   const chMonth = econMonths.find((m) => m === pickedMonth(sp)) ?? econMonths.at(-1);
   const [whAttr, logAttr] = econMonths.length ? await Promise.all([warehouseAttribution(econMonths), logisticsAttribution(econMonths)]) : [[], []];
   const attr = [...whAttr, ...logAttr].filter((r) => (r.warehouse === "All" ? site === "Both" : site === "Both" || r.warehouse === site));
-  const header = <AopHeader analysis keep={sp} active="cost" cycleId={cycle?.id ?? null} cycles={cycles} title="Unit costs" subtitle="Fulfilment includes warehouse and freight. See Logistics for billed courier cost per forward AWB." />;
+  const header = <AopHeader analysis keep={sp} active="cost" cycleId={cycle?.id ?? null} cycles={cycles} title="Unit costs" subtitle="Two sources: carrier bills by month, All India, and daily estimates by site. Each figure names its period and source." />;
   const href = (o: Partial<SP>) => `/functions/cost?${new URLSearchParams(Object.entries({ ...carry(sp), site, days: preset ? String(preset) : undefined, ...o }).filter(([, v]) => v) as [string, string][])}`;
   const d1 = rows.at(-1), coverage = lineCoverage(rows);
   // a line missing on every day is in the coverage table; a day's own row names only what is different about that day
@@ -71,11 +71,11 @@ export default async function CostPage({ searchParams }: { searchParams: Promise
 
       {d1 && (
         <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-4">
-          {([["Courier cost per forward AWB", bill?.cpsB2c == null ? "Not booked" : r2(bill.cpsB2c),
-              `${chMonth?.slice(0, 7) ?? "No month selected"} · All India · ${n0(bill?.forwardAwbs)} forward AWBs`],
-            ["B2B cost per unit", d1.cpuB2b == null ? "Not complete" : r2(d1.cpuB2b), `${fmtDate(d1.day)} · ${n0(d1.items.b2b)} units${site !== "Both" ? " · warehouse only" : baseB2b == null ? "" : ` · Jul to Sept ${r2(baseB2b)}`}`],
-            [d1.partial ? "Estimated cost, partial" : "Estimated cost", r0(d1.total), `${fmtDate(d1.day)} · ${pricedOf(d1)} of ${basics} cost lines priced${site === "Both" ? "" : ` · ${site} warehouse only, no freight or packaging`}`],
-            ["B2C part of that cost", r0(d1.b2c), `incl. ${d1.shareB2c == null ? "—" : Math.round(d1.shareB2c * 100) + "%"} of shared`]] as const).map(([l, v, s]) => (
+          {([["Courier cost per forward AWB, billed", bill?.cpsB2c == null ? "Not booked" : r2(bill.cpsB2c),
+              `Carrier bills, ${chMonth ? monLabel(chMonth) : "no month selected"}, All India. ${n0(bill?.forwardAwbs)} forward AWBs`],
+            ["B2B cost per unit, estimated", d1.cpuB2b == null ? "Not complete" : r2(d1.cpuB2b), `Daily estimate, ${fmtDate(d1.day)}, ${site === "Both" ? "both sites" : site}. ${n0(d1.items.b2b)} units${site !== "Both" ? " · warehouse only" : baseB2b == null ? "" : ` · Jul to Sept ${r2(baseB2b)}`}`],
+            [d1.partial ? "Estimated cost, partial" : "Estimated cost", r0(d1.total), `Daily estimate, ${fmtDate(d1.day)}. ${pricedOf(d1)} of ${basics} cost lines priced${site === "Both" ? "" : ` · ${site} warehouse only, no freight or packaging`}`],
+            ["B2C part of that cost", r0(d1.b2c), `Daily estimate, ${fmtDate(d1.day)}, incl. ${d1.shareB2c == null ? "—" : Math.round(d1.shareB2c * 100) + "%"} of shared`]] as const).map(([l, v, s]) => (
             <div key={l} className="card px-3 py-2.5"><div className="text-[11px] text-ink-4">{l}</div><div className="text-[20px] font-semibold leading-tight tabular">{v}</div><div className="text-[11px] text-ink-4">{s}</div></div>))}
         </div>)}
 
@@ -113,7 +113,7 @@ export default async function CostPage({ searchParams }: { searchParams: Promise
           </table></div>
         </Section>}
 
-        <Section open title="Month by month · booked" sub="All-India">
+        <Section open title="Month by month · booked" sub="Booked bills and Cost Master, All India">
           <div className="overflow-x-auto"><table className="table-base min-w-[900px]">
             <thead><tr><th>Month</th><th className="text-right">Warehouse (booked)</th><th className="text-right">B2C logistics</th><th className="text-right">B2B logistics</th><th className="text-right">Total</th>
               <th className="text-right">Forward AWBs</th><th className="text-right">B2B units</th><th className="text-right">Courier ₹ / forward AWB</th><th className="text-right">B2B ₹ / unit</th><th>Coverage</th></tr></thead>

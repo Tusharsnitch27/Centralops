@@ -53,27 +53,37 @@ const List = ({ title, children }: { title: string; children: ReactNode }) => <s
 /** Staffing and cost rules every page shares. */
 export function StaffingRules() {
   return <>
-    <List title="Staff planned, needed and present">
-      <li>Staff planned is what the projection asked for: that day’s projected volume ÷ the agreed units per person, plus the minimum crew.</li>
-      <li>Staff needed for actual work uses the same rule on the volume actually handled.</li>
-      <li>Staff present is attendance, with half days counted as half. Each department is counted once.</li>
-      <li>All three are daily averages over the same dates and site, on days with attendance and volume. A dash means there is no projection or target.</li>
-      <li>The minimum crew is supervisors, data entry and ERP staff. North’s comes from its department sheet. South has no sheet yet, so none is added there and its needed staff can read low.</li>
-      <li>Absenteeism isn’t measured. Attrition isn’t modelled.</li>
+    <List title="Planned, present and needed">
+      <li>People planned is what the S&OP projection needs on shift that day: projected volume ÷ the agreed units per person, plus the minimum crew.</li>
+      <li>People present is attendance, with half days counted as half.</li>
+      <li>People needed for the work done uses the planned rule on the volume actually handled.</li>
+      <li>All three are people on shift, averaged over the same days and site. If a month has no projection the plan is shown as not available. It is never taken as zero or replaced by the actual volume.</li>
+      <li>B2B Retail: S&OP dates about half of each week’s store volume on one day. Each week’s volume is put on the days the stores’ handover calendar needs the work done, so weekly and monthly totals stay S&OP’s.</li>
+      <li>The minimum crew is supervisors, data entry and ERP staff. North’s comes from its department sheet. South has no sheet yet, so none is added there and its plan can read low.</li>
     </List>
-    <List title="Extra staffing cost">
-      <li>Each site and day is compared on its own. Channels that share a department (B2C Shopify with Marketplace, B2B Retail with Marketplace) are pooled first, so one channel’s spare staff cover the other’s gap before anything counts as extra.</li>
-      <li>Staff present, staff needed and extra staff on a site and month all use the same payroll rate per person per day, and are added up after that.</li>
-      <li>The rate is booked payroll ÷ the month’s attendance. Until payroll is booked it is the monthly salary ÷ 23, without overtime. Pages say which months use the estimate.</li>
-      <li>Team cost minus the cost of the staff needed = extra staffing cost, less the short days, plus or minus staff shared with the other channel. Short days lower the difference. They aren’t a saving, because work done with fewer staff may come from overtime, delay or faster work.</li>
-      <li>Days that lack attendance, a rate or volume for any function or site in view are left out of all these figures and counted separately.</li>
+    <List title="Above or below plan">
+      <li>Above / below plan = team cost − staff cost for the projected volume. Short days offset long ones, so a minus means the team cost less than plan.</li>
+      <li>Both sides use the same days, the same payroll rate for that site and month, and people on shift. A roster is never costed against attendance.</li>
+      <li>The rate is booked payroll ÷ everyone’s attendance in the month. Until payroll is booked it is the monthly salary ÷ 23, without overtime. Pages say which months use the estimate.</li>
+      <li>Team cost − cost of the work done = (team cost − plan) + (plan − cost of the work done). The first part is staffing. The second is demand: if 100 people were planned and came, and the work needed 70, the team is on plan and the 30 are lower demand.</li>
+      <li>B2C Shopify with Marketplace, and B2B Retail with Marketplace, share a team. The team is split by each month’s work, on both sides of the comparison. Staff lent between them shows once, under “Split by day and shared staff”.</li>
+      <li>Days without attendance, a rate, volume or a projection for any function or site in view are left out of all these figures and counted separately.</li>
     </List>
-    <List title="Who answers for the extra staffing">
-      <li>Causes are taken out in a fixed order, never beyond the extra staffing cost of that site and day: held receipts, then extra tasks, then work below projection.</li>
+    <List title="Roster and availability">
+      <li>Roster = people needed on shift ÷ availability. At 75 % availability, 75 people on shift need 100 on the roster, and 100 on the roster give 75 on shift.</li>
+      <li>Availability covers weekly offs, leave, absence and attrition. It is applied once. The earlier 10 % allowance is no longer added.</li>
+      <li>December 2026 uses 70 %, from the final sheet of the manpower workbook. It can be changed by month in AOP › Data, under Availability. Earlier months use 23 working days ÷ the days in the month.</li>
+      <li>The workbook’s 15,000 items a day for each site, with 65 people at South and 70 at North, is a capacity scenario. It isn’t used as a daily target.</li>
+    </List>
+    <List title="Who is counted">
+      <li>Housekeeping and security at North, and housekeeping and drivers at both South warehouses, are left out of headcounts, productivity, plans and team costs. Their pay is shown on its own line in “How this adds up to payroll for the period”.</li>
+      <li>Attendance and booked payroll are kept as received. Only these pages leave the roles out.</li>
+      <li>Before attendance named these roles, they sat inside Support. Those days still show them there.</li>
+    </List>
+    <List title="Who answers for the difference">
+      <li>When the team is above plan, held receipts and then recorded extra tasks are taken out first, never beyond the amount above plan. What is left is “Staff above plan”.</li>
       <li>Held receipts are units received but not put away on a day with issues, at the agreed units per person. It assumes they would have been worked that day.</li>
       <li>Extra tasks are the month’s recorded man-days spread evenly over its days, because the exact dates aren’t recorded.</li>
-      <li>Work below projection is the staff planned beyond the staff needed. It assumes shifts were planned to the projection.</li>
-      <li>“Extra staffing to investigate” is what is left. It includes anything whose cause was not recorded, so it isn’t a measured productivity loss.</li>
       <li>“Not known” means there is no record to go on. ₹0 means there is a record and it came to nothing.</li>
     </List>
   </>;
@@ -83,7 +93,7 @@ export function StaffingRules() {
 export function FunctionRules({ fn, pointers }: { fn: FnKey; pointers: Pointers | null }) {
   const own: Partial<Record<FnKey, string[]>> = {
     inwards: ["Receipts come from WAM. Where WAM has no inward for a site and day, the PO quantity received is used, dated by the PO’s last update, and issues are unknown for that day.",
-      "Issue coverage is incomplete, so held receipts can be understated. The gap stays in “Extra staffing to investigate”."],
+      "Issue coverage is incomplete, so held receipts can be understated. The rest stays in “Staff above plan”."],
     b2b_retail: ["North to South and South to North always count as cross-zone freight. For East and West the two warehouses’ freight per unit is compared for the month and only the dearer one counts.",
       "By order type: staff and cost are split by each type’s share of items, not measured by type."],
     b2c_shopify: ["Courier cost is all billed pre-tax charges ÷ forward AWBs. Each shipment is compared at its own month’s rate with that courier’s July to September average."],

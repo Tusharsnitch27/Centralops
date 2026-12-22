@@ -120,7 +120,9 @@ for (const [fn, sub, des, want] of [
   ["Inward", "Unclassified", "Ratio - Rfid Scanning", "Ratio"], ["Inventory", "Unclassified", "Cycle Count", "Auditor"], ["Inventory", "Unclassified", "CC Auditor/NF_Audit", "Auditor"],
   ["B2B Return", "Unclassified", "Qc And Packing", "QC"], ["B2C Return", "Unclassified", "Wpr/Wbc", "WPR"], ["B2C Return", "Unclassified", "Spf, B2B Returns Cctv Footages", "SPF"],
   ["B2C Return", "Unclassified", "Receiving & Obd", "Receiving"], ["Inward", "Unclassified", "Putaway - Return'S", "Putaway"], ["B2C Forward", "Unclassified", "Associate- Warehouse", "Unclassified"],
-  ["B2C Forward", "Unclassified", "SUPERVISOR", "Unclassified"], ["Ops", "Unclassified", "Logistics", "Unclassified"], ["Ops", "Unclassified", "Security Guard", "Support"], ["B2B Return", "Unclassified", "Associate - Erp", "Support"],
+  ["B2C Forward", "Unclassified", "SUPERVISOR", "Unclassified"], ["Ops", "Unclassified", "Logistics", "Unclassified"], ["Ops", "Unclassified", "Security Guard", "Security"], ["B2B Return", "Unclassified", "Associate - Erp", "DEO"],
+  ["Ops", "Unclassified", "SECURITY SUPERVISOR", "Security"], ["Ops", "Unclassified", "HOUSEKEEPING SUPERVISOR", "Housekeeping"], ["Ops", "Housekeeping", "HOUSEKEEPING", "Housekeeping"],
+  ["Ops", "Unclassified", "House Keeping", "Housekeeping"], ["Ops", "Unclassified", "Driver", "Driver"], ["Ops", "Unclassified", "Helper", "Unclassified"], ["Ops", "Unclassified", "Manager - Warehouse", "Unclassified"],
   ["B2C Forward", "Unclassified", "Consolidation", "Consolidation"], ["B2C Return", "Unclassified", "Claims", "Claims"], ["Inward", "", "", "Unclassified"],
 ]) assert.equal(roleOf(sub, des), want, `${fn} ${des}`);
 const cov = roleCover("B2B Forward", [{ role: "Picker", de: 10 }, { role: "Gunny Bags & Label", de: 3 }, { role: "Unclassified", de: 5 }, { role: "Support", de: 2 }, { role: "Claims", de: 1 }]);

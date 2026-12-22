@@ -66,7 +66,7 @@ export async function productivity(period: string) {
   const [heads, out, plan, rates] = await Promise.all([
     q<{ day: string; department: string; warehouse: Wh; heads: number }>(
       `select d.day::text as day, f.department, s.warehouse, sum(d.heads)::float8 as heads
-         from mp_daily d join mp_func_map f on f.func = d.func and f.department is not null
+         from mp_ops_daily d join mp_func_map f on f.func = d.func and f.department is not null
          join mp_site_map s on s.site = d.site and s.warehouse <> 'ignore'
         where d.day between $1 and $2 group by 1,2,3`, [period, to]),
     q<{ day: string; feed: string; label: string; region: string; units: number }>(

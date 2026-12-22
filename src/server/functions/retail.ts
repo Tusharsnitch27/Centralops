@@ -31,8 +31,11 @@ export async function rulebookScenario(site: FnSite, from: string, to: string): 
      group by 1, 2, 3, 4`, [from, to, sitesOf(site)]);
 }
 
-/** AOP › Logistics' B2B retail freight categories. */
-const RETAIL = ["Retail B2B", "Dedicated Lane", "NSO FTL", "NSO PTL", "Own vehicle (BLR)"];
+/** Store orders sent by a carrier with a billed charge: the LRs whose ₹ per item can be compared between sites (openings, own vehicle and unpriced LRs can't). */
+export const RETAIL_LR = "b.purpose in ('Retail fresh allocation', 'Retail replenishment') and b.mode <> 'Own vehicle' and b.freight > 0 and b.qty > 0";
+/** Those LRs with the store's zone, as `x`. The store key is worked out once per LR before the join: inside it, it ran for every LR × zone. */
+export const RETAIL_LANES = `(with b as materialized (select b.month, b.site, b.qty, b.freight, lg_key(b.store) as key from lg_b2b b where b.month = any($1::date[]) and ${RETAIL_LR}), z as materialized (select key, zone from lg_zone)
+  select b.*, z.zone from b left join z using (key)) x`;
 
 /**
  * Cross-zone freight (North site → SOUTH-zone store, South site → NORTH-zone store), per (month, site, zone) lane from the LR file:
@@ -42,10 +45,9 @@ const RETAIL = ["Retail B2B", "Dedicated Lane", "NSO FTL", "NSO PTL", "Own vehic
  * Missing comparison rates invalidate the month.
  */
 export async function crossZone(site: FnSite, months: string[]) {
-  const lanes = await q<{ month: string; site: "South" | "North"; zone: string | null; qty: number; freight: number | null }>(
-    `select b.month::text as month, b.site, z.zone, sum(b.qty)::float8 as qty, (case when count(b.freight) = count(*) then sum(b.freight) end)::float8 as freight
-     from lg_b2b_lr b left join lg_zone z on z.key = lg_key(b.store) where b.month = any($1::date[]) and b.category = any($2::text[]) group by 1, 2, 3`,
-    [months, RETAIL]);
+  const lanes = await q<{ month: string; site: "South" | "North"; zone: string | null; qty: number; freight: number }>(
+    `select month::text as month, site, zone, sum(qty)::float8 as qty, sum(freight)::float8 as freight from ${RETAIL_LANES} group by 1, 2, 3`,
+    [months]);
   const mine = sitesOf(site), unpriced: string[] = [], byMonth: Record<string, number | null> = {};
   const name = (m: string) => new Date(`${m.slice(0, 7)}-01T00:00:00Z`).toLocaleString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
   const rate = (m: string, s: string, z: string) => { const l = lanes.find((x) => x.month === m && x.site === s && x.zone === z); return l?.qty && l.freight != null ? l.freight / l.qty : null; };

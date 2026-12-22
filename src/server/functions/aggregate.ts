@@ -102,40 +102,62 @@ const sumAll = (xs: (number | null)[]) => (xs.length && xs.every((x) => x != nul
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2) : 0; };
 
 /**
- * On-roll heads a month needs: the peak day's on-the-floor heads with weekly-off cover (days in month ÷ working days) and the 10 %
- * absenteeism allowance: ⌈ peak ÷ uph × days ÷ wd × 1.1 ⌉ (idealHeads' roll on the scaled peak).
+ * A dated plan put on the days its work is done: each Monday–Sunday week's volume (inside one month, so month totals hold) goes on the days in proportion
+ * to `weight`. A week with no weights keeps the plan's own days. A month the plan does not cover is null, a day without work in a covered month 0.
  */
-export const onRoll = (peak: number | null, uph: number | null, days: number, wd = 23) => idealHeads(peak == null ? null : (peak * days) / wd, uph)?.roll ?? null;
-
-/** The average day's ideal for a site-month, on roll like the month points beside it: month projection ÷ calendar days ÷ units per head, then on roll
- *  (× days ÷ working days × 1.10) + the minimum crew. ₹ = floor heads (+ crew's daily presence) × days in month × the site-month rate: head-days × rate, a monthly ₹. */
-export function avgDayIdeal(monthProjected: number | null, uph: number | null, days: number, wd: number, crew: number, rate: number | null) {
-  if (!monthProjected || !uph) return { heads: null, cost: null };
-  const avg = monthProjected / days, roll = onRoll(avg, uph, days, wd), floor = idealHeads(avg, uph)?.floor;
-  return { heads: roll == null ? null : roll + crew, cost: floor == null || rate == null ? null : (floor + (crew * wd) / days) * days * rate };
+export function weekPlan(plan: { day: string; qty: number }[], days: string[], weight: (day: string) => number | null): Map<string, number | null> {
+  const own = new Map(plan.map((p) => [p.day, p.qty])), months = new Set(plan.map((p) => monthKey(p.day))), weeks = new Map<string, string[]>(), out = new Map<string, number | null>();
+  for (const d of days) {
+    const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7));
+    const k = `${monthKey(d)}|${t.toISOString().slice(0, 10)}`; weeks.set(k, [...(weeks.get(k) ?? []), d]);
+  }
+  for (const ds of weeks.values()) {
+    if (!months.has(monthKey(ds[0]!))) { for (const d of ds) out.set(d, null); continue; }
+    const w = ds.map(weight), sum = w.reduce<number>((a, x) => a + (x ?? 0), 0), total = ds.reduce((a, d) => a + (own.get(d) ?? 0), 0);
+    ds.forEach((d, i) => out.set(d, sum > 0 && w.every((x) => x != null) ? (total * w[i]!) / sum : own.get(d) ?? 0));
+  }
+  return out;
 }
 
-/** Ideal heads per site × month from the month's planned day (planDay: average + PEAK_SHARE of the gap to the peak): on the floor (day view) and on roll (month view, ₹),
- *  plus the site's minimum crew (teams.ts crewOf: roles no IPP sizes) — on roll as is, on the floor as its daily presence (× working days ÷ days in month). */
+/** Heads on shift per site × month sized to the month's planned day (planDay: average + PEAK_SHARE of the gap to the peak), plus the crew's daily presence.
+ *  Only the store-order scenario sizes a team this way; a page's plan is each day's own projection (projectedStaff). */
 function idealBySiteMonth(rows: DayRow[], uph: ByMonth, wd?: ByMonth, crew?: Record<string, number | null>) {
   const groups = new Map<string, (number | null)[]>();
   for (const r of rows) { const k = `${r.site}|${monthKey(r.day)}`; groups.set(k, [...(groups.get(k) ?? []), r.projected]); }
-  const out = new Map<string, { floor: number; roll: number } | null>();
+  const out = new Map<string, number | null>();
   for (const [k, v] of groups) {
-    const [site, month] = k.split("|") as [string, string], peak = planDay(monthStats(v)), u = at(uph, site, month);
-    const w = (wd && at(wd, site, month)) || 23, c = crew?.[site] ?? 0;
-    const floor = idealHeads(peak, u)?.floor, roll = onRoll(peak, u, daysIn(month), w);
-    out.set(k, floor == null || roll == null ? null : { floor: floor + (c * w) / daysIn(month), roll: roll + c });
+    const [site, month] = k.split("|") as [string, string], floor = idealHeads(planDay(monthStats(v)), at(uph, site, month))?.floor;
+    out.set(k, floor == null ? null : floor + ((crew?.[site] ?? 0) * ((wd && at(wd, site, month)) || 23)) / daysIn(month));
   }
   return out;
 }
 
 /**
+ * The plan on each point: people the projection needs on shift, day by day (projected ÷ units per head + the crew's daily presence), averaged over the
+ * point's days, their ₹ at the site-month rate, and the roster those people need (÷ availability, once). A day or site without a projection or a norm
+ * leaves the point's plan missing. Same rule as day on day, so the two agree.
+ */
+export function projectedStaff(points: Point[], rows: DayRow[], mode: "day" | "month", uph: ByMonth, salary: number | ByMonth, wd: ByMonth, crew: Record<string, number | null>, from: string, to: string) {
+  const win = rows.filter((r) => r.day >= from && r.day <= to);
+  for (const p of points) {
+    const rs = win.filter((r) => (mode === "day" ? r.day : monthKey(r.day)) === monthOrDay(p.key, mode)), days = new Set(rs.map((r) => r.day)).size;
+    const each = rs.map((r) => {
+      const m = monthKey(r.day), u = at(uph, r.site, m), sl = at(salary, r.site, m), share = (at(wd, r.site, m) || 23) / daysIn(m);
+      const heads = r.projected == null || !u ? null : r.projected / u + (crew[r.site] ?? 0) * share;
+      return { heads, cost: heads == null || sl == null ? null : (heads * sl) / 23, roster: heads == null ? null : heads / share, projected: r.projected };
+    });
+    const sum = (k: "heads" | "cost" | "roster" | "projected") => sumAll(each.map((x) => x[k])), avg = (x: number | null) => (x == null ? null : x / days);
+    p.planHeads = avg(sum("heads")); p.planCost = sum("cost"); p.roster = avg(sum("roster")); p.planCostPerUnit = perUnit(p.planCost, sum("projected"), 0);
+  }
+}
+const monthOrDay = (key: string, mode: "day" | "month") => (mode === "day" ? key : monthKey(key));
+
+/**
  * Rows → points (Malhar M, 7 Dec 2026). Every ₹ is head-days present × the site-month rate (salary ÷ 23), so actual, ideal and plan compare:
  *  actual = present heads; ideal = the heads the processed units needed at the norm (units ÷ units per head + the minimum crew's daily presence),
- *  over the days actual ₹ covers and on the same units, so ideal ₹ / unit never moves with the projection; plan = the heads the projection asked for
- *  (idealBySiteMonth: the planned day), over every day of the window, ₹ / unit on projected units. Heads: day = on the floor; month = on roll
- *  (present per captured day × days in month ÷ 23; ideal and plan: weekly-off cover and the 10 % allowance, which size heads but cost nothing).
+ *  over the days actual ₹ covers and on the same units, so ideal ₹ / unit never moves with the projection; plan = a team sized to the planned day
+ *  (idealBySiteMonth) over every day of the window, ₹ / unit on projected units: the pages replace it with projectedStaff. Every head figure is people
+ *  on shift: the day's, or the month's daily average. `wd` = the days a month a person on roll is on shift (availability × days in the month).
  * `rows` must cover whole months (the plan's peak is the month's); only days in [from, to] become points. Month units = `volume` (Processing's
  * units per site × month) over the share of the month the actual ₹ covers (Processing's share, else attendance days ÷ the month's days in the
  * window); a month without it has no ₹ / unit. Day units = processed.
@@ -159,13 +181,13 @@ function toPoints(mode: "day" | "month", rows: DayRow[], uph: ByMonth, salary: n
       const v = mode === "month" && volume ? at(volume, s, month) : undefined;
       const units = v !== undefined ? (v == null ? null : f?.cost != null ? v * (f.share ?? 1) : (v * cov.length) / mine.length) : sumN(cov.map((r) => r.processed));
       const idealHd = units == null || !u ? null : units / u + (c * w * covDays) / dim;
-      const idealHeads = idealHd == null ? null : mode === "day" ? idealHd : !covDays ? null : (onRoll(units! / covDays, u, dim, w) ?? 0) + c;
+      const idealHeads = idealHd == null ? null : !covDays ? null : idealHd / covDays;
       return {
         units, idealHeads, idealCost: idealHd == null || sl == null ? null : (idealHd * sl) / 23,
-        planHeads: p == null ? null : mode === "day" ? p.floor : p.roll,
-        planCost: p == null || sl == null ? null : (p.floor * sl * mine.length) / 23,
+        planHeads: p,
+        planCost: p == null || sl == null ? null : (p * sl * mine.length) / 23,
         actualCost: f?.cost ?? bySite(s, (r) => (r.presentHeads == null || sl == null ? null : (r.presentHeads * sl) / 23)),
-        actualHeads: mode === "day" ? bySite(s, (r) => r.presentHeads) : f?.heads ?? (cov.length ? (cov.reduce((a, r) => a + r.presentHeads!, 0) / cov.length) * (dim / 23) : null),
+        actualHeads: mode === "day" ? bySite(s, (r) => r.presentHeads) : f?.heads ?? (cov.length ? cov.reduce((a, r) => a + r.presentHeads!, 0) / cov.length : null),
       };
     });
     const tot = (k: keyof (typeof per)[number]) => sumAll(per.map((x) => x[k]));
@@ -211,15 +233,14 @@ export function windowGap(mode: "day" | "month", rows: DayRow[], uph: ByMonth, s
       const win = mine.filter((r) => monthKey(r.day) === seg.key && inWin(r.day) && paired.has(keyOf(r.day)));
       const proj = monthStats(rows.filter((r) => r.site === s && monthKey(r.day) === seg.key).map((r) => r.projected));
       const covDays = win.filter((r) => r.presentHeads != null).length, dim = daysIn(seg.key), w = (o.wd && at(o.wd, s, seg.key)) || 23, crewDaily = ((o.crew?.[s] ?? 0) * w) / dim;
-      const planDayHeads = idealHeads(planDay(proj), u)?.floor;
-      if (!u || !sal || !proj || !covDays || planDayHeads == null || seg.idealCost == null || seg.actualCost == null) { left.push(`${s}|${seg.key}`); continue; }
+      if (!u || !sal || !proj || !covDays || seg.idealCost == null || seg.actualCost == null) { left.push(`${s}|${seg.key}`); continue; }
       const issueDays = win.filter((r) => r.issues != null);
       const held = o.heldUp && issueDays.length ? issueDays.filter((r) => r.issues! > 0 && r.processed != null).reduce((a, r) => a + Math.max(0, (r.received ?? 0) - (r.processed ?? 0)), 0) : null;
       // ad-hoc man-days are recorded per month: the window's share of the month's days. ponytail: pro rata by days, not by each task's dates.
       const ad = o.adhoc ? at(o.adhoc, s, seg.key) : null;
       // head-days present over the days the actual ₹ covers: actual and ideal exactly as the chart costs them, the plan over the same days
       parts.push(manpowerGap({ salary: sal, actualHeadDays: (seg.actualCost * 23) / sal, idealHeadDays: (seg.idealCost * 23) / sal,
-        planAvgHeadDays: (proj.avg / u + crewDaily) * covDays, planHeadDays: (planDayHeads + crewDaily) * covDays,
+        planAvgHeadDays: (proj.avg / u + crewDaily) * covDays, planHeadDays: (proj.avg / u + crewDaily) * covDays, // the plan is the projection's own days: no peak cover
         heldUpHeadDays: held == null ? null : held / u, adhocHeadDays: ad == null ? null : (ad * win.length) / dim }));
       segs.push({ key: `${s}|${seg.key}`, parts: parts.at(-1)! });
     }

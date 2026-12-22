@@ -113,11 +113,12 @@ export const ROLE_STAGES: Record<string, string[]> = {
 /** People whose attendance title is an HR grade, not a role: placed by workload instead (decision 21 Nov 2026). */
 export const WORKLOAD_ROLE = "Unclassified";
 /** Roles that run the building, not a process: counted as present, never placed on a stage. */
-export const SUPPORT_ROLES = ["Support", "DEO", "Security", "Housekeeping"];
+export const SUPPORT_ROLES = ["Support", "DEO", "Security", "Housekeeping", "Driver"];
 
 /** Process words inside attendance designations (South from 17 Dec 2026, North throughout). First match wins. */
 const TITLES: [RegExp, string][] = [
-  [/security|house ?keeping|driver|\berp\b|\bdeo\b/i, "Support"],
+  // named apart, because housekeeping, security and drivers are left out of operational staffing (migration 107); "Support" is the older mixture
+  [/security/i, "Security"], [/house ?keeping/i, "Housekeeping"], [/driver/i, "Driver"], [/\berp\b|\bdeo\b/i, "DEO"],
   [/associate|executive|manager|manger|supervisor|team lead|^helper$|^mst$|^admin$|^logistics/i, WORKLOAD_ROLE],
   [/gunny|\blabel/i, "Gunny Bags & Label"], [/tag-?loop/i, "Tag-Loop"], [/consolidation/i, "Consolidation"], [/ratio/i, "Ratio"], [/cycle count|audit/i, "Auditor"],
   [/put-?away/i, "Putaway"], [/^spf/i, "SPF"], [/^wpr/i, "WPR"], [/^receiving/i, "Receiving"], [/^qc\b|^q\.c/i, "QC"], [/^processing$/i, "Return Processing"],

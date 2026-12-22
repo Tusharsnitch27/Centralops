@@ -62,7 +62,7 @@ assert.equal(zoneClass("South", null), "unmapped");
 console.log("functions math OK");
 
 // Task 4: aggregation of day rows to month points, and the rulebook slot's processing weekday
-import { toMonthPoints, toDayPoints, processingWeekday, onRoll } from "../src/server/functions/aggregate.ts";
+import { toMonthPoints, toDayPoints, processingWeekday, projectedStaff, weekPlan } from "../src/server/functions/aggregate.ts";
 const day = (d, projected, processed, presentHeads, site = "South") => ({ day: d, site, projected, received: null, processed, issues: null, presentHeads, overlay: null });
 assert.deepEqual(workbookMonthVolumes("b2b_retail", "2026-04", ["South", "North"], []),
   { projected: 537196, processed: 602654, usedProjection: true, usedProcessed: true });
@@ -88,18 +88,30 @@ assert.equal(workbookActual("inwards", "2026-11", "South"), null);
 }
 const [mp] = toMonthPoints([day("2026-11-01", 100, 200, 2), day("2026-11-02", 300, 200, 2)], { "2026-11": 100 }, 23000);
 assert.equal(mp.projected, 400);
-// month view plan: planned day = avg 200 + 0.5 × (peak 300 − 200) = 250; on roll with weekly-off cover ⌈250 ÷ 100 × 30 ÷ 23 × 1.1⌉ = 4;
-// ₹ = ⌈250 ÷ 100⌉ = 3 heads on the floor × 2 days × ₹1,000 = 6,000, ₹15 per projected unit (400)
-assert.equal(mp.planHeads, 4);
-assert.equal(mp.planCost, 6000);
-assert.equal(mp.planCostPerUnit, 15);
-// ideal: the 400 units processed ÷ 100 = 4 head-days × ₹1,000 = ₹4,000, ₹10 a unit — the projection does not move it;
-// on roll ⌈200 a day ÷ 100 × 30 ÷ 23 × 1.1⌉ = 3
+// ideal: the 400 units processed ÷ 100 = 4 head-days × ₹1,000 = ₹4,000, ₹10 a unit, 2 people on shift a day; the projection does not move it
 assert.equal(mp.idealCost, 4000);
 assert.equal(mp.idealCostPerUnit, 10);
-assert.equal(mp.idealHeads, 3);
-assert.equal(onRoll(300, 100, 30), 5);
-assert.equal(onRoll(null, 100, 30), null);
+assert.equal(mp.idealHeads, 2);
+assert.equal(mp.actualHeads, 2);
+// the page's plan: each day's own projection, 1 + 3 people = ₹4,000, 2 a day on shift; at 70 % availability a roster of 2 ÷ 0.7. No peak cover, no other buffer
+{
+  const rows = [day("2026-11-01", 100, 200, 2), day("2026-11-02", 300, 200, 2)], pts = toMonthPoints(rows, { "2026-11": 100 }, 23000);
+  projectedStaff(pts, rows, "month", { "2026-11": 100 }, 23000, { "2026-11": 21 }, {}, "2026-11-01", "2026-11-02");
+  close(pts[0].planHeads, 2); close(pts[0].planCost, 4000); close(pts[0].planCostPerUnit, 10); close(pts[0].roster, 2 / 0.7);
+  projectedStaff(pts, rows, "month", { "2026-11": 100 }, 23000, { "2026-11": 21 }, { South: 10 }, "2026-11-01", "2026-11-02");
+  close(pts[0].planHeads, 2 + 10 * 0.7);                                  // a crew of 10 on roll is 7 on shift
+  const gap = [rows[0], { ...rows[1], projected: null }]; projectedStaff(pts, gap, "month", { "2026-11": 100 }, 23000, {}, {}, "2026-11-01", "2026-11-02");
+  assert.equal(pts[0].planHeads, null); assert.equal(pts[0].planCost, null); assert.equal(pts[0].roster, null); // a day without a projection: missing, never 0
+}
+// a week's S&OP volume goes on the days the handover calendar needs; weekly and monthly totals hold, months never mix, an unplanned month stays missing
+{
+  const days = Array.from({ length: 61 }, (_, i) => new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10));
+  const plan = [{ day: "2026-10-09", qty: 700 }, { day: "2026-10-30", qty: 300 }], w = weekPlan(plan, days, () => 1), sum = (f) => [...w].filter(([d]) => f(d)).reduce((a, [, q]) => a + (q ?? 0), 0);
+  close(w.get("2026-10-05"), 100); close(w.get("2026-10-11"), 100); assert.equal(w.get("2026-10-12"), 0);
+  close(w.get("2026-10-26"), 50); close(w.get("2026-10-31"), 50); assert.equal(w.get("2026-11-01"), null);
+  close(sum((d) => d < "2026-11"), 1000);
+  const own = weekPlan(plan, days, () => null); assert.equal(own.get("2026-10-09"), 700); assert.equal(own.get("2026-10-08"), 0); // no rulebook: S&OP's own days
+}
 assert.equal(mp.actualCost, 4000);
 assert.equal(mp.costPerUnit, 10);
 // no projection for the month → projected and plan are missing, never 0; the ideal still stands on what was processed
@@ -108,11 +120,10 @@ assert.equal(np.projected, null);
 assert.equal(np.planHeads, null);
 assert.equal(np.planCost, null);
 assert.equal(np.idealCost, 2000);
-// day mode: each day carries its month's planned day (avg 200 + 0.5 × (300 − 200) = 250 → 3 heads), Both = sum of the sites
+// day mode: Both = sum of the sites
 const dp = toDayPoints([day("2026-11-01", 100, 200, 2), day("2026-11-02", 300, 200, 2), day("2026-11-01", 50, 100, 1, "North")], { "South|2026-11": 100, "North|2026-11": 50 }, 23000, "2026-11-01", "2026-11-01");
 assert.equal(dp.length, 1);
 assert.equal(dp[0].idealHeads, 4); // South 200 ÷ 100 + North 100 ÷ 50
-assert.equal(dp[0].planHeads, 4);  // South ⌈250 ÷ 100⌉ + North ⌈50 ÷ 50⌉
 assert.equal(dp[0].actualHeads, 3);
 // Processing's month actuals replace the attendance figure (ties to AOP › Processing)
 const [op] = toMonthPoints([day("2026-11-01", 100, 200, 2), day("2026-11-02", 300, 200, 2)], { "2026-11": 100 }, 23000, undefined, undefined, { "South|2026-11": { heads: 7, cost: 9000 } });
@@ -338,7 +349,7 @@ console.log("functions rulebook scenario OK");
   const d = (day, p) => ({ day, site: "North", projected: p, received: null, processed: 200, issues: null, presentHeads: 2, overlay: null });
   const [a0] = tmp([d("2026-11-01", 100), d("2026-11-02", 300)], { "2026-11": 100 }, 23000);
   const [a1] = tmp([d("2026-11-01", 100), d("2026-11-02", 300)], { "2026-11": 100 }, 23000, undefined, undefined, undefined, undefined, undefined, { North: 6 });
-  assert.equal(a1.idealHeads, a0.idealHeads + 6);             // on roll: + the crew
+  close(a1.idealHeads, a0.idealHeads + (6 * 23) / 30);        // on shift: + the crew's daily presence
   console.log("functions minimum crew OK");
 }
 
@@ -464,14 +475,13 @@ console.log("functions rulebook scenario OK");
 
 // Day on day + warehouse plan (Task 3, 2 Dec 2026)
 {
-  const { planDayHeads, avgDayHeads, shiftSplit, sumSites } = await import("../src/server/functions/planMath.ts");
+  const { planDayHeads, shiftSplit, sumSites } = await import("../src/server/functions/planMath.ts");
   assert.equal(planDayHeads(3000, 750), 4);
   assert.equal(planDayHeads(null, 750), null);                        // attendance but no projection: plan heads "—", never 0
-  assert.equal(planDayHeads(0, 750), null);
+  assert.equal(planDayHeads(0, 750), 0);                               // planned month, no work that day: only the crew
+  assert.equal(planDayHeads(0, 750, 2), 2);
   assert.equal(planDayHeads(3000, null), null);
   assert.equal(planDayHeads(3000, 750, 2), 6);                        // + the minimum crew's daily presence
-  assert.equal(avgDayHeads(90000, 30, 750), 4);
-  assert.equal(avgDayHeads(null, 30, 750), null);
   assert.deepEqual(shiftSplit(10, { Day: 30, Night: 10 }), { Day: 7.5, Night: 2.5 });
   assert.deepEqual(shiftSplit(10, null), { Day: 10, Night: 0 });       // no shift history: all to Day
   assert.deepEqual(shiftSplit(10, { Day: 0, Night: 0 }), { Day: 10, Night: 0 });
@@ -480,25 +490,45 @@ console.log("functions rulebook scenario OK");
   console.log("day on day maths OK");
 }
 
-// Simple view: excess = actual − needed (actual volume at the norm), never below 0; idle ₹ = excess × ₹ per head-day; same days for every column
+// Staffing against plan, availability and the work done
 {
-  const { excessHeads, poolExcess, simpleRow, rowTotals } = await import("../src/server/functions/planMath.ts");
+  const { availabilityOn, excessHeads, onShift, overPlanCauses, poolExcess, rosterFor, rowTotals, simpleRow, staffing } = await import("../src/server/functions/planMath.ts");
   assert.equal(excessHeads(12, 9), 3);
   assert.equal(excessHeads(8, 9), 0);                                  // short-staffed: no excess, never a minus
   assert.equal(excessHeads(null, 9), null);
-  // day 1: projected 1,200, handled 900 at 100/head → plan 12, needed 9, present 12 → 3 excess × ₹1,000; day 2: on plan, 1 excess; day 3: missing plan still has measured output
-  const d = (projected, txn, heads, rate = 1000) => ({ projected, txn, heads, planHeads: projected == null ? null : projected / 100, neededHeads: txn / 100,
-    cost: heads * rate, neededCost: txn / 100 * rate, excessHeads: excessHeads(heads, txn / 100), idleCost: excessHeads(heads, txn / 100) * rate });
-  const r = simpleRow([d(1200, 900, 12), d(1000, 1000, 11), d(null, 500, 9)]);
-  assert.deepEqual(r, { days: 3, actual: 2400, planHeads: null, neededHeads: 8, actualHeads: 32 / 3, excessHeads: 8 / 3, idleCost: 8000, cost: 32000, neededCost: 24000, perUnit: 32000 / 2400 });
-  const support = simpleRow([{ ...d(null, 100, 2), excessHeads: null, idleCost: null, neededHeads: null, neededCost: null }]);
-  assert.equal(rowTotals([r, support]).cost, 34000);
-  assert.equal(rowTotals([r, support]).perUnit, 34000 / 2500);
-  assert.equal(rowTotals([r, support]).idleCost, 8000);
-  assert.equal(rowTotals([simpleRow([])]).cost, null);
-  assert.equal(simpleRow([d(100, 100, 2), d(100, 100, 0)]).idleCost, 1000);
-  assert.equal(r.idleCost, r.excessHeads * r.days * 1000);             // fixture: idle cost = excess heads × days × rate, one basis
-  assert.equal(simpleRow([]).perUnit, null);
+  // availability: 75 % → 75 on shift need 100 on the roster and back; one step, no other buffer on top
+  close(rosterFor(75, 0.75), 100); close(onShift(100, 0.75), 75); close(onShift(rosterFor(65, 0.7), 0.7), 65); assert.equal(rosterFor(null, 0.7), null);
+  assert.deepEqual(availabilityOn({ "2026-12": 0.7 }, "2027-01-15"), { share: 0.7, set: true });
+  assert.deepEqual(availabilityOn({ "2026-12": 0.7 }, "2026-11-15"), { share: 23 / 30, set: false });
+  /** A day: people present, planned and needed, all at ₹1,000. */
+  const d = (heads, plan, work, more = {}) => { const x = work == null ? null : excessHeads(heads, work), sh = work == null ? null : Math.max(0, work - heads);
+    return { heads, cost: heads == null ? null : heads * 1000, txn: work == null ? null : work * 100, projected: plan == null ? null : plan * 100, planHeads: plan, planCost: plan == null ? null : plan * 1000, roster: rosterFor(plan, 0.7),
+      neededHeads: work, neededCost: work == null ? null : work * 1000, idleCost: x == null ? null : x * 1000, shortCost: sh == null ? null : sh * 1000, ...more }; };
+  // 100 planned and present, work needed 70: on plan; the 30 are lower demand
+  const same = simpleRow([d(100, 100, 70)]);
+  assert.deepEqual([same.over, same.lower, same.net], [0, 30000, 30000]); close(same.roster, 100 / 0.7);
+  // signed: short days offset long ones; the parts always add up, and so does the day-by-day split
+  const r = simpleRow([d(12, 10, 9), d(8, 10, 11), d(11, 10, 10)]);
+  assert.deepEqual([r.basis, r.days, r.team, r.plan, r.work, r.over, r.lower, r.net], ["plan", 3, 31000, 30000, 30000, 1000, 0, 1000]);
+  close(r.over + r.lower, r.net); close(r.extra - r.short + r.shared, r.net);
+  assert.ok(simpleRow([d(8, 10, 9)]).over === -2000);                   // below plan is a minus, not 0
+  // matched days: a day without a projection is left out of all three and costed apart
+  const m = simpleRow([d(12, 10, 9), d(20, null, 9)]);
+  assert.deepEqual([m.days, m.of, m.team, m.plan, m.over, m.unmatchedDays, m.unmatchedCost], [1, 2, 12000, 10000, 2000, 1, 20000]);
+  const none = simpleRow([d(20, null, 9)]);                             // no projection at all: unavailable, never 0; the work done still compares
+  assert.deepEqual([none.basis, none.plan, none.over, none.planHeads, none.roster, none.net], ["work", null, null, null, null, 11000]);
+  const support = simpleRow([d(5, null, null, { txn: 100 })]);
+  assert.deepEqual([support.basis, support.team, support.work, support.over], ["team", 5000, null, null]);
+  assert.equal(simpleRow([]).team, null); assert.equal(simpleRow([]).perUnit, null);
+  // a lender and a borrower in one department: shown once each, nothing for the pool
+  const lend = d(12, 10, 10, { idleCost: 0, shortCost: 0 }), borrow = d(4, 6, 6, { idleCost: 0, shortCost: 0 });
+  assert.deepEqual([staffing([[lend]]).shared, staffing([[borrow]]).shared, staffing([[lend, borrow]]).shared, staffing([[lend, borrow]]).over], [2000, -2000, 0, 0]);
+  const t = rowTotals([r, m]); assert.deepEqual([t.team, t.plan, t.over, t.unmatchedCost], [43000, 40000, 3000, 20000]); close(t.team - t.plan, t.over);
+  assert.equal(rowTotals([simpleRow([])]).team, null);
+  // causes explain only what is above plan
+  assert.deepEqual(overPlanCauses(500, 100, 150), { held: 100, adhoc: 150, rest: 250 });
+  assert.deepEqual(overPlanCauses(500, 400, 150), { held: 400, adhoc: 100, rest: 0 });
+  assert.deepEqual(overPlanCauses(-500, 100, null), { held: 0, adhoc: null, rest: -500 });
 
   // pooled per department and site-day: B2C Forward = Shopify 12 present / 10 needed, Marketplace 4 / 6 → pool 16 / 16 → no excess
   const pairs = [[{ heads: 12, needed: 10 }, { heads: 4, needed: 6 }], [{ heads: 12, needed: 10 }, { heads: 7, needed: 6 }], [{ heads: 3, needed: 1 }, { heads: 5, needed: 2 }],
@@ -552,14 +582,6 @@ console.log("functions rulebook scenario OK");
 // where to save: splitting = extra shipments × CPS (excess heads are poolExcess, checked above)
 assert.deepEqual(splitSavings(106194, 106518, 50), { extra: 324, rupees: 16200 });
 
-// Average day on roll (final review): 9,000 a month over 30 days = 300 a day; ÷ 100 per head = 3 on the floor; on roll ⌈300 × 30 ÷ 23 ÷ 100 × 1.1⌉ = 5, + crew 2 = 7
-{
-  const { avgDayIdeal } = await import("../src/server/functions/aggregate.ts");
-  assert.deepEqual(avgDayIdeal(9000, 100, 30, 23, 2, 1000), { heads: 7, cost: (3 + (2 * 23) / 30) * 30 * 1000 }); // floor heads × days × rate = head-days × rate
-  assert.deepEqual(avgDayIdeal(null, 100, 30, 23, 2, 1000), { heads: null, cost: null });
-  assert.equal(avgDayIdeal(9000, 100, 30, 23, 0, null).cost, null);
-}
-
 // day view range: defaults to the last 30 days to yesterday, never past yesterday, at most 186 days
 {
   const { dayRange } = await import("../src/lib/functions.ts");
@@ -573,22 +595,15 @@ assert.deepEqual(splitSavings(106194, 106518, 50), { extra: 324, rupees: 16200 }
   assert.deepEqual(dayRange("junk", "x"), { from: addDays(y, -29), to: y });
 }
 
-{
-  const { extraBreakdown } = await import("../src/server/functions/planMath.ts");
-  assert.deepEqual(extraBreakdown(500, 100, 150, 600), { held: 100, adhoc: 150, volume: 250, review: 0 });
-  assert.deepEqual(extraBreakdown(500, null, null, null), { held: null, adhoc: null, volume: null, review: 500 });
-  assert.deepEqual(extraBreakdown(500, 0, 0, -200), { held: 0, adhoc: 0, volume: 0, review: 500 });
-}
-
 // Staffing bridge: team − workload = extra − short ± staff shared inside the department, over the same comparable days only
 {
-  const { poolExcess, poolShortfall, bridge } = await import("../src/server/functions/planMath.ts");
+  const { poolExcess, poolShortfall, staffing: bridge } = await import("../src/server/functions/planMath.ts");
   assert.deepEqual(poolShortfall([{ heads: 12, needed: 10 }, { heads: 4, needed: 9 }]), [0, 3]);  // pool 16 / 19: short 3, all Marketplace's
   assert.deepEqual(poolShortfall([{ heads: 12, needed: 10 }, { heads: 4, needed: 6 }]), [0, 0]);  // covered inside the department
   /** One site-day of a department as cells: ₹1,000 South, ₹900 North per head-day. */
   const pool = (ms, rate) => { const x = poolExcess(ms), s = poolShortfall(ms);
     return ms.map((m, i) => ({ heads: m.heads, txn: m.txn === undefined ? 1 : m.txn, cost: m.heads * rate, neededHeads: m.needed, neededCost: m.needed == null ? null : m.needed * rate,
-      excessHeads: x[i], idleCost: x[i] == null ? null : x[i] * rate, shortCost: s[i] == null ? null : s[i] * rate })); };
+      planCost: null, idleCost: x[i] == null ? null : x[i] * rate, shortCost: s[i] == null ? null : s[i] * rate })); };
   const add = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] == null || b[k] == null ? null : a[k] + b[k]]));
   // a week with extra days, short days and a day one channel covers the other
   const week = [[[12, 10], [4, 9]], [[12, 10], [7, 6]], [[12, 10], [4, 6]], [[8, 10], [5, 9]], [[14, 10], [9, 6]], [[10, 10], [6, 6]], [[11, 10], [3, 6]]]

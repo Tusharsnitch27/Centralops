@@ -24,8 +24,8 @@ export async function savingsLevers(site: FnSite, mode: FnMode, range: FnRange |
   const { from, to, months } = fnWindow(mode, range);
   const out: Lever[] = [];
   for (const row of rows) {
-    if (row.idleCost != null && row.idleCost > 0) {
-      out.push({ fn: row.fn, rupees: row.idleCost, label: `Extra staffing · ${heads1(row.excessHeads)} people a day` });
+    if (row.over != null && row.over > 0) {
+      out.push({ fn: row.fn, rupees: row.over, label: `Staff above plan · ${heads1(row.actualHeads! - row.planHeads!)} people a day` });
     }
   }
   const retail = await safe("scenario", functionView("b2b_retail", site, mode, range));

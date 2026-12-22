@@ -15,12 +15,12 @@ export const deployDays = async () =>
 export const poolKey = (fn: string, shift: string) => `${fn}|${shift}`;
 /**
  * Present day-equivalents per home function × shift for a site × day (facilities via mp_site_map, functions via mp_func_map).
- * Uses the attendance shift split (Day / Night) when it was captured for that day; otherwise one "All" pool per function.
+ * Operational attendance: housekeeping, security and drivers are out (migration 107). Uses the attendance shift split (Day / Night) when it was captured for that day; otherwise one "All" pool per function.
  */
 export async function availableDe(day: string, site: OpsSite) {
   const join = `join mp_site_map sm on sm.site = d.site and sm.warehouse = $2 join mp_func_map fm on fm.func = d.func and fm.department is not null where d.day = $1`;
-  let rows = await q<{ fn: string; shift: string; de: number }>(`select fm.department as fn, d.shift, sum(d.heads)::float8 as de from mp_daily_shift d ${join} group by 1, 2`, [day, site]);
-  if (!rows.length) rows = await q(`select fm.department as fn, 'All' as shift, sum(d.heads)::float8 as de from mp_daily d ${join} group by 1, 2`, [day, site]);
+  let rows = await q<{ fn: string; shift: string; de: number }>(`select fm.department as fn, d.shift, sum(d.heads)::float8 as de from mp_ops_daily_shift d ${join} group by 1, 2`, [day, site]);
+  if (!rows.length) rows = await q(`select fm.department as fn, 'All' as shift, sum(d.heads)::float8 as de from mp_ops_daily d ${join} group by 1, 2`, [day, site]);
   return new Map(rows.map((r) => [poolKey(r.fn, r.shift), r.de]));
 }
 
@@ -81,7 +81,7 @@ export type DailyView = Awaited<ReturnType<typeof dailyView>>;
 const rolesOn = (day: string, site: OpsSite) => q<{ fn: string; shift: string; role: string; de: number }>(
   `select fm.department as fn, r.shift, r.role, sum(r.de)::float8 as de from mp_role_daily r
      join mp_site_map sm on sm.site = r.site and sm.warehouse = $2 join mp_func_map fm on fm.func = r.func and fm.department is not null
-    where r.day = $1 and r.de > 0 group by 1, 2, 3 order by 4 desc`, [day, site]);
+    where r.day = $1 and r.de > 0 and not mp_role_excluded(r.site, r.role) group by 1, 2, 3 order by 4 desc`, [day, site]);
 
 /**
  * Write the attendance auto-split for every pool of a site × day that no lead has saved (source 'lead' is never touched).

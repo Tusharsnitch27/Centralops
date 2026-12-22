@@ -8,9 +8,10 @@ import { activeIpps as activeIppsRaw } from "../wcm/daily";
 import { courierOf } from "../wcm/dayCost";
 import { passShare } from "../aop/processingMath";
 import type { Wh } from "../aop/processingTypes";
-import { avgDayIdeal, courierSplit, daysIn, retimeOrders, scenarioDelta, spans, windowGap, toDayPoints, toMonthPoints, unitShare, type Actuals, type ByMonth } from "./aggregate";
+import { courierSplit, daysIn, projectedStaff, retimeOrders, scenarioDelta, spans, windowGap, toDayPoints, toMonthPoints, unitShare, type Actuals, type ByMonth } from "./aggregate";
 import { unitsPerHead } from "./math";
 import { crewOf } from "./teams";
+import { availabilityOn } from "./planMath";
 import { crossZone, rulebookScenario } from "./retail";
 import { adhocRows, dailyRows, FN, hasRetailReturnDb, inwardEvenMonths, inwardFallbackDays, lastOrderDay, memo, pmonth, sharedTeam, SITES, slaDaily } from "./sources";
 import { asRunTiers, pointers, prepackRoi, type Tier } from "./slaMath";
@@ -32,8 +33,8 @@ const B2C_CUTOFFS = "Shopify and marketplace cutoffs: manpower in B2C stays high
 
 /**
  * One function's view: last 30 days to yesterday (IST), day on day, or the financial year to date, month on month.
- * Ideal heads per site × month = the month's planned day (average + PEAK_SHARE of the gap to the peak projected day) ÷ units per head (active IPPs, as Processing): on the floor in
- * the day view; on roll in the month view (× days in month ÷ working days for weekly offs, × 1.1 absenteeism);
+ * Planned staff are the projection's own days ÷ units per head (active IPPs, as Processing) plus the minimum crew, needed staff the same on items handled; every
+ * head figure is people on shift, the month's as a daily average, and the roster is planned staff ÷ availability;
  * actual heads and ₹ are Processing's (attendance split by the rule split; sheet months from the sheet).
  */
 const LEGACY_SALARY = 21983;
@@ -47,7 +48,7 @@ const sumN = (xs: (number | null)[]) => (xs.some((x) => x != null) ? xs.reduce<n
  *  when any stream lacks it). No salary from Processing → the salary master (wcm_mp_rate) in force at month end, else the legacy default. */
 export async function norms(fn: FnKey, months: string[], sites: Wh[]) {
   const f = FN[fn], now = today(), uph: ByMonth = {}, salary: ByMonth = {}, wd: ByMonth = {}, volume: ByMonth = {}, actuals: Actuals = {}, legacy: string[] = [], master: string[] = [], partial: string[] = [];
-  const rates = await q<{ site: string; from: string; salary: number }>(`select site, effective_from::text as from, monthly_salary::float8 as salary from wcm_mp_rate order by effective_from`);
+  const [rates, avail] = await Promise.all([q<{ site: string; from: string; salary: number }>(`select site, effective_from::text as from, monthly_salary::float8 as salary from wcm_mp_rate order by effective_from`), availabilityBy(months)]);
   await Promise.all(months.flatMap((m) => sites.map(async (s) => {
     const key = `${s}|${mk(m)}`;
     const [pm, ipps] = await Promise.all([pmonth(m, s), activeIpps(m === monthStart(now) ? now : addDays(addMonths(m, 1), -1), s)]); // Processing's IPP day
@@ -63,7 +64,7 @@ export async function norms(fn: FnKey, months: string[], sites: Wh[]) {
       const r = rates.filter((x) => x.site === s && x.from <= addDays(addMonths(m, 1), -1)).at(-1);
       salary[key] = r?.salary ?? LEGACY_SALARY; (r ? master : legacy).push(key);
     }
-    wd[key] = pm.streams[0]?.rows[0]?.workingDays ?? 23; // Processing's working days for the month (weekly-off cover in on-roll ideal heads)
+    wd[key] = avail.find((a) => a.month === m)!.share * daysIn(m); // days a person on roll is on shift: sizes the minimum crew's daily presence and the roster
     volume[key] = blocks.every((b) => b?.finalOutput != null) ? blocks.reduce((a, b) => a + b!.finalOutput!, 0) : null;
     if (blocks.every((b) => b && b.actualExp != null && b.actualMp != null)) {
       // share of the month the ₹ covers: attendance lines run at Processing's attendance days ÷ days in month, sheet lines the whole month
@@ -78,6 +79,12 @@ export async function norms(fn: FnKey, months: string[], sites: Wh[]) {
   // minimum crew per site (teams.ts): roles no IPP sizes; null where the site's crew is not validated
   const crew = Object.fromEntries(sites.map((s) => [s, crewOf(fn, s)])) as Record<string, number | null>;
   return { uph, salary, wd, volume, actuals, legacy, master, partial, crew, masterRates: [...new Set(master.map((k) => salary[k]!))] };
+}
+
+/** Share of the people on roll who are on shift, per month (app_settings staffing.availability; planMath.availabilityOn). */
+export async function availabilityBy(months: string[]) {
+  const v = (await q<{ value: Record<string, number> }>(`select value from app_settings where key = 'staffing.availability'`))[0]?.value ?? {};
+  return months.map((month) => ({ month, ...availabilityOn(v, month) }));
 }
 
 type Norms = Awaited<ReturnType<typeof norms>>;
@@ -145,16 +152,8 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
       if (history.usedProjection) { point.projected = history.projected; hasWorkbookPlan = true; }
       if (history.usedProcessed) { point.processed = history.processed; hasWorkbookOutput = true; }
     }
-    // average-day ideal: from the point's projection (after the workbook override), split to sites by their share of the daily plan, then on roll
-    for (const p of points) {
-      const m = mk(p.key), dim = daysIn(`${m}-01`), raw = (s: string) => sumN(rawRows.filter((r) => r.site === s && mk(r.day) === m).map((r) => r.projected));
-      const tot = sumN(sites.map(raw)), per = sites.map((s) => {
-        const share = sites.length === 1 ? 1 : tot ? (raw(s) ?? 0) / tot : null;
-        return avgDayIdeal(p.projected == null || share == null ? null : p.projected * share, n.uph[`${s}|${m}`] ?? null, dim, n.wd[`${s}|${m}`] || 23, n.crew[s] ?? 0, cb.monthCost.get(`${s}|${m}-01`)?.rate ?? null);
-      });
-      p.avgHeads = sumAll(per.map((x) => x.heads)); p.avgCost = sumAll(per.map((x) => x.cost));
-    }
   }
+  projectedStaff(points, rows, mode, n.uph, n.salary, n.wd, n.crew, from, to); // the plan is the projection's own days, as day on day
 
   const grey: string[] = [];
   if (hasWorkbookPlan || hasWorkbookOutput) grey.push("The monthly chart uses S&OP review totals where daily coverage is missing. Those workbook totals do not provide a daily peak or attendance.");
@@ -167,7 +166,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   }
   if (fn === "b2c_returns") grey.push("Returns received are packets from the returns app (about 1.05–1.2 units each); processed is units put away.");
   if (fn === "b2b_returns") grey.push("B2B returns have no receiving scan, so received is the putaway.");
-  if (fn === "b2b_retail") grey.push("The projection is the rulebook's daily processing plan, store by store.");
+  if (fn === "b2b_retail") grey.push("The projection is the S&OP store dispatch plan. S&OP dates about half of each week on one day, so each week's volume is put on the days the stores' handover calendar needs the work done. Weekly and monthly totals are S&OP's.");
   if (fn === "b2b_retail" && win.some((r) => r.received == null && r.day < "2026-09-23")) grey.push("Store orders start on 23 Sep 2026, so received is blank before then.");
   if (fn === "b2b_retail" && (lastOrder == null || lastOrder < to)) grey.push(lastOrder == null ? "No store orders are loaded yet, so received is blank." : `Store orders are loaded only to ${fmtDate(lastOrder, { year: true })}, so received is blank after it.`);
   if (fallback) grey.push(`On ${fallback} site-days the WAM feed has no inward, so received is the PO quantity received, dated by the PO's last update, and issues are unknown.`);
@@ -191,9 +190,9 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   if (n.legacy.length) grey.push(`Salary is the legacy ₹${n0(LEGACY_SALARY)} per head where neither a sheet salary nor a salary master rate exists (${spans(n.legacy, sites)}).`);
   if (mode === "month" && months.some((m) => mk(m) === "2026-04")) grey.push("April's first 24 days of attendance come from the site attendance workbooks, which count more heads than the attendance app used from 25 April.");
   { const withCrew = sites.filter((s) => n.crew[s]), without = sites.filter((s) => n.crew[s] == null);
-    if (withCrew.length) grey.push(`Needed heads include a minimum crew no productivity norm sizes (supervisors, DEO, ERP): ${withCrew.map((s) => `${s} ${n.crew[s]!.toFixed(1)} on roll`).join(", ")}, from the site's department-wise IPP sheet; it comes out of output per head, not the plan.`);
+    if (withCrew.length) grey.push(`Needed heads include a minimum crew no productivity norm sizes (supervisors, DEO, ERP): ${withCrew.map((s) => `${s} ${n.crew[s]!.toFixed(1)} on roll`).join(", ")}, from the site's department-wise IPP sheet, counted for the share of them on shift.`);
     if (without.length) grey.push(`No minimum crew is assumed for ${without.join(" and ")}: the site has no department-wise crew sheet yet, so supervisors and DEOs sit in output per head.`); }
-  grey.push("Needed is what the units processed needed at the norm; plan is what the projection asked for. Both cost head-days present at the site-month rate, as actual, so they compare. Heads on roll carry an assumed 10 % absenteeism allowance (not measured), which costs nothing. Attrition is not modelled.");
+  grey.push("Planned, needed and present staff are people on shift and cost the same site and month rate. The roster (people to have on roll) is planned staff ÷ availability and is never costed against attendance.");
   if (fn !== "inwards") grey.push("Work held up by issues is not recorded for this function.");
   if (left.length || dropped.length) grey.push(`The manpower gap leaves out ${[left.length ? spans(left, sites) : "", dropped.length ? (mode === "day" ? `${dropped.length} days` : spans(dropped.flatMap((k) => sites.map((s) => `${s}|${k}`)), sites)) : ""].filter(Boolean).join(" and ")}, which lack a norm, a projection, attendance or processed volume.`);
   if (fn === "b2c_shopify") {
@@ -221,15 +220,13 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   if (both.length) {
     // actual and ideal over the same days and units (Point.actualUnits): ideal = what those units needed at the norm
     const a = both.reduce((x, p) => x + p.actualCost!, 0), i = both.reduce((x, p) => x + p.idealCost!, 0), u = both.reduce((x, p) => x + (p.actualUnits ?? 0), 0);
-    summary.push(`Manpower cost ${inr(a)} against ${inr(i)} for the same units at the norm, ${inr(Math.abs(a - i))} ${a >= i ? "more" : "less"}.`);
-    if (u && both.every((p) => p.actualUnits)) summary.push(`That is ₹${(a / u).toFixed(2)} per unit against ₹${(i / u).toFixed(2)} at the norm.`);
-    const idle = gap.find((g) => g.cause === "volume")?.rupees;
-    if (idle) summary.push(`${inr(idle)} of it is heads rostered for projected volume that did not come.`);
+    summary.push(`The work handled needed ${inr(i)} of staff at the agreed targets, against a team cost of ${inr(a)}.`);
+    if (u && both.every((p) => p.actualUnits)) summary.push(`That is ₹${(a / u).toFixed(2)} per unit against ₹${(i / u).toFixed(2)} at the targets.`);
   }
-  const planned = points.filter((p) => p.planCost != null && p.projected);
+  const planned = points.filter((p) => p.planCost != null && p.actualCost != null);
   if (planned.length) {
-    const c = planned.reduce((x, p) => x + p.planCost!, 0), pu = planned.reduce((x, p) => x + p.projected!, 0);
-    summary.push(`The projection of ${n0(pu)} units planned ${inr(c)} of heads, ₹${(c / pu).toFixed(2)} per projected unit.`);
+    const c = planned.reduce((x, p) => x + p.planCost!, 0), t = planned.reduce((x, p) => x + p.actualCost!, 0);
+    summary.unshift(`Over ${planned.length === points.length ? "the whole period" : `${planned.length} of ${points.length} ${mode === "day" ? "days" : "months"}`}, the team cost ${inr(t)} against ${inr(c)} for the projected volume, ${inr(Math.abs(t - c))} ${t >= c ? "above" : "below"} plan.`);
   }
 
   // B2B Retail: "Rulebook followed" (store orders on their rulebook days; ideal stays on the plan) and cross-zone freight
@@ -271,7 +268,7 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
     if (unjudged) grey.push(`${n0(unjudged)} store-order units have no rulebook placement flag, so the rulebook scenario leaves them on their day and "Ordered in rulebook window" leaves them out.`);
     if (mode === "day") grey.push("Cross-zone freight uses each month’s share of units processed on the days compared.");
     const lm = (x: number) => `${inr(Math.abs(x))} ${x >= 0 ? "less" : "more"}`;
-    if (d.deltaManpower != null) summary.splice(3, 0, `Staffing sized to the store-order peak would cost ${lm(d.deltaManpower)} if stores ordered on their rulebook days${d.manpowerPerUnit == null ? "" : ` (₹${Math.abs(d.manpowerPerUnit).toFixed(2)} per unit)`}${d.deltaFreight == null ? "" : `; using the preferred warehouse would cost ${lm(d.deltaFreight)} in freight`}.`);
+    if (d.deltaManpower != null) summary.splice(3, 0, `A team sized to the store-order peak would cost ${lm(d.deltaManpower)} if stores ordered on their rulebook days${d.manpowerPerUnit == null ? "" : ` (₹${Math.abs(d.manpowerPerUnit).toFixed(2)} per unit)`}${d.deltaFreight == null ? "" : `; using the preferred warehouse would cost ${lm(d.deltaFreight)} in freight`}.`);
   }
   // what explains the gap: each ad-hoc task's ₹ against its site-month's gap left after plan and volume (output per head + ad-hoc)
   const seg = new Map(segs.map((x) => [x.key, x.parts]));
@@ -320,5 +317,5 @@ export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: Fn
   }
   if (fn === "b2b_returns" && !hasRetailReturnDb()) grey.push("B2B Returns' SLA (receiving → processed within 2 days) comes from the Retail Return Tool, which is not connected yet (RETAIL_RETURN_DATABASE_URL), so it is blank.");
   if (fn === "inwards" && win.some((r) => r.day < "2026-09-15")) grey.push("Inward SLA comes from WAM, which starts in September 2026, so earlier days have no SLA.");
-  return { fn, site, mode, points, manpowerGap: gap, logisticsGap, summary: summary.slice(0, 4), grey, scenario, pointers: pts, prepack, explain: { notes, adhoc: explainAdhoc, sharedTeam: sharedLine ?? (fn === "b2c_shopify" || fn === "b2c_marketplace" ? B2C_CUTOFFS : null) } };
+  return { fn, site, mode, points, manpowerGap: gap, logisticsGap, summary: summary.slice(0, 5), grey, scenario, pointers: pts, prepack, explain: { notes, adhoc: explainAdhoc, sharedTeam: sharedLine ?? (fn === "b2c_shopify" || fn === "b2c_marketplace" ? B2C_CUTOFFS : null) } };
 }

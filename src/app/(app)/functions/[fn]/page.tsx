@@ -17,7 +17,7 @@ import { categoryView, orderTypeView, type CategoryView } from "@/server/functio
 import type { FnKey, FnMode, FnSite, FunctionView } from "@/server/functions/types";
 import { addDays, addMonths, monthStart, fmtDate, fmtMonth } from "@/lib/dates";
 import { dayRange, fnHref, fnOfSlug, OWNERS, parseMode, parseSite } from "@/lib/functions";
-import { heads as hc, inr } from "@/lib/format";
+import { heads1 as hc, inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 type SP = { site?: string; mode?: string; scenario?: string; cycle?: string; from?: string; to?: string };
@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: { params: Promise<{ fn: strin
 const RECEIVED: Record<FnKey, string> = { inwards: "Received", b2c_shopify: "Orders", b2c_marketplace: "Orders", b2b_retail: "Store orders", b2b_marketplace: "Orders", b2c_returns: "Returns received (packets)", b2b_returns: "Received" };
 const OVERLAY: Partial<Record<FnKey, string>> = { b2c_shopify: "Within SLA", b2c_marketplace: "Within SLA", b2b_retail: "Ordered in rulebook window" };
 
-/** Functions › one function: volume against needed and actual manpower cost (tiles, trend, who answers for extra staffing), then what explains it,
+/** Functions › one function: team cost against the staff cost of the projected volume (tiles, trend, who answers for the difference), then what explains it,
  *  and the category split. Filters (site, view, cycle, Rulebook scenario) live in the query string. */
 export default async function FunctionPage({ params, searchParams }: { params: Promise<{ fn: string }>; searchParams: Promise<SP> }) {
   if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
@@ -75,7 +75,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
   const moved = rulebook && view.scenario ? new Map(view.scenario.points.map((p) => [p.key, p.received])) : null;
   const need = rulebook && view.scenario ? new Map(view.scenario.needed.map((x) => [x.key, x])) : null;
   const data: FnChartPoint[] = view.points.map((p) => ({ label: label(p.key), projected: p.projected, received: moved ? moved.get(p.key) ?? null : p.received,
-    processed: p.processed, issues: p.issues, idealHeads: p.idealHeads, actualHeads: p.actualHeads, costPerUnit: p.costPerUnit, idealCostPerUnit: p.idealCostPerUnit, overlay: p.overlay, avgHeads: p.avgHeads, avgCost: p.avgCost, planHeads: p.planHeads, planCostPerUnit: p.planCostPerUnit,
+    processed: p.processed, issues: p.issues, idealHeads: p.idealHeads, actualHeads: p.actualHeads, costPerUnit: p.costPerUnit, idealCostPerUnit: p.idealCostPerUnit, overlay: p.overlay, roster: p.roster, planCost: p.planCost, actualCost: p.actualCost, planHeads: p.planHeads, planCostPerUnit: p.planCostPerUnit,
     ...(need ? { neededAsIs: need.get(p.key)?.asIsHeads ?? null, neededRulebook: need.get(p.key)?.heads ?? null, asPlaced: p.received } : {}) }));
 
   return (
@@ -86,7 +86,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
       <OwnerCosts daily={daily} functions={[fn]} q={q} retail={fn === "b2b_retail" ? view : null}
         shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={
           <section aria-label="Trend" className="card mb-3 px-4 py-3">
-            <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads={mode === "day" ? "Staff a day" : "Staff on roll"}
+            <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day"
               received={moved ? "Store orders on rulebook days" : RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} />
             {fn === "b2b_retail" && view.scenario && (
               <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-[12.5px]">
@@ -102,7 +102,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
       <div className="space-y-3">
         <Section open title="SLA and team size" sub="What is measured now, and the team a different SLA would need"><SlaTable fn={fn} p={view.pointers} />
           {view.prepack.map((x) => <p key={x} className="px-4 pb-2.5 text-[12.5px] text-ink-2">Pre-packs: {x}</p>)}</Section>
-        {view.logisticsGap && <Section title="Freight difference" sub="Freight only. Not part of extra staffing"><GapTable title="Cause" parts={view.logisticsGap} /></Section>}
+        {view.logisticsGap && <Section title="Freight difference" sub="Freight only. Not part of staffing"><GapTable title="Cause" parts={view.logisticsGap} /></Section>}
         {(view.explain.notes.length > 0 || view.explain.adhoc.length > 0 || view.explain.sharedTeam) && <Explain e={view.explain} />}
         {cats && <Categories c={cats} fn={fn} />}
         {otypes && <OrderTypes items={otypes} points={view.points} />}
@@ -120,7 +120,7 @@ function Scenario({ s }: { s: NonNullable<Awaited<ReturnType<typeof functionView
   const lm = (x: number) => `${inr(Math.abs(x))} ${x >= 0 ? "less" : "more"}`;
   return (
     <span className="tabular text-ink-2">
-      Store-order heads, as placed: {hc(peak?.asIsHeads)}{peak ? ` in ${fmtMonth(peak.key)}` : ""}, {inr(asIs)}. On rulebook days: {hc(peak?.heads)}, {inr(rb)}
+      People for store orders, as placed: {hc(peak?.asIsHeads)}{peak ? ` in ${fmtMonth(peak.key)}` : ""}, {inr(asIs)}. On rulebook days: {hc(peak?.heads)}, {inr(rb)}
       <span className="block">
         Sized to the peak: {s.deltaManpower == null ? "—" : `${lm(s.deltaManpower)}${s.manpowerPerUnit == null ? "" : ` (₹${Math.abs(s.manpowerPerUnit).toFixed(2)} per unit)`}`}
         {" · "}Cross-zone freight: {s.deltaFreight != null ? lm(s.deltaFreight) : s.freightMissing ? `not available for ${s.freightMissing}` : "—"}
@@ -222,7 +222,7 @@ function OrderTypes({ items, points }: { items: Record<string, Record<string, nu
     <Section title="By order type">
       <table className="table-base">
         <thead><tr><th>Order type</th><th className="text-right">Items · {fmtMonth(last)}</th><th className="text-right">Items · window</th><th className="text-right">Share</th>
-          <th className="text-right">Heads</th><th className="text-right">₹</th><th className="text-right">₹ per item</th></tr></thead>
+          <th className="text-right">People a day</th><th className="text-right">₹</th><th className="text-right">₹ per item</th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.group}><td>{r.group}</td><td className="text-right tabular">{n0(items[last][r.group] ?? 0)}</td><td className="text-right tabular">{n0(r.items)}</td>
             <td className="text-right tabular">{r.share == null ? "—" : `${(100 * r.share).toFixed(1)} %`}</td>

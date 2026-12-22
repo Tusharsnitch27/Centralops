@@ -64,8 +64,8 @@ export default async function DetailPage({ searchParams }: { searchParams: Promi
           </div>
         )}
 
-        {view ? <MonthTable d={view} /> : (
-          <Section open title="Day on day" sub="Each function, each day. Amber: up to 15 % over the staff the work needed. Red: more.">
+        {view ? <MonthTable d={view} daily={daily} /> : (
+          <Section open title="Day on day" sub="Each function, each day. Amber: up to 15 % above plan. Red: more. Hover a figure for the plan and the work done.">
             <DayOnDay d={daily} q={dq} mode={parseDod(sp.dod)} plan={planLine(daily)} />
           </Section>
         )}
@@ -75,12 +75,13 @@ export default async function DetailPage({ searchParams }: { searchParams: Promi
 }
 
 /** Month on month, warehouse total: the month-to-date month and partial coverage marked; ratios from summed figures over covered days. */
-function MonthTable({ d }: { d: OverviewData }) {
+function MonthTable({ d, daily }: { d: OverviewData; daily: DodData }) {
+  const planned = (m: string) => { const xs = daily.days.filter((x) => x.startsWith(m)).map((x) => daily.rows[x]!.total).filter((x) => x.heads != null).map((x) => x.planHeads), t = sumAll(xs); return t == null ? null : t / xs.length; };
   return (
     <Section title="Month on month" sub="Costs include only site days with all activities reported">
       <div className="overflow-x-auto">
         <table className="table-base min-w-[760px]">
-          <thead><tr><th>Month</th><th className="text-right">Heads a day</th><th className="text-right">Head-days</th><th className="text-right">Items handled</th><th className="text-right">Manpower cost</th>
+          <thead><tr><th>Month</th><th className="text-right">People a day</th><th className="text-right">People planned</th><th className="text-right">Items handled</th><th className="text-right">Team cost</th>
             <th className="text-right">Payroll per head</th><th className="text-right">₹ per item</th><th className="text-right">Coverage</th></tr></thead>
           <tbody>{d.periods.map((p) => {
             const t = p.cells.total;
@@ -88,7 +89,7 @@ function MonthTable({ d }: { d: OverviewData }) {
               <tr key={p.key}>
                 <td>{fmtMonth(`${p.key}-01`)}{p.key === d.mtd && <span className="ml-2 rounded bg-warn-soft px-1.5 text-[11px] font-medium text-warn">MTD</span>}</td>
                 <td className="text-right tabular">{hc(t.heads)}</td>
-                <td className="text-right tabular">{n0(t.headDays)}</td>
+                <td className="text-right tabular text-ink-3">{hc(planned(p.key))}</td>
                 <td className="text-right tabular">{n0(t.txn)}</td>
                 <td className="text-right tabular">{inr(t.cost)}<Mark b={t.basis} /></td>
                 <td className="text-right tabular">{t.salary == null ? "—" : inr(t.salary)}</td>

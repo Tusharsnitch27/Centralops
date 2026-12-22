@@ -49,7 +49,7 @@ export function manpowerGap(i: { salary: number; actualHeadDays: number; idealHe
     { cause: "held_up", rupees: R(held), note: held == null ? "held-up units not available" : "heads idle on held-up units" },
     { cause: "adhoc", rupees: R(adhoc), note: adhoc == null ? "no ad-hoc work recorded" : "man-days on tasks outside BAU (re-tagging, re-stickering, physical counts …), from the justification workbook" },
     { cause: "below_ipp", rupees: R(rest - volume - peak), note: "heads present beyond the plan and the work: fewer units per head than the norm. A minus means more units per head than the norm" },
-    { cause: "absenteeism", rupees: null, note: "not a cost here: ₹ is per head-day present, so an absent head costs nothing; the 10 % allowance only sizes heads on roll" },
+    { cause: "absenteeism", rupees: null, note: "not a cost here: ₹ is per head-day present, so an absent head costs nothing; availability only sizes the roster" },
   ];
 }
 

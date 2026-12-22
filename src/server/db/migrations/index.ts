@@ -64,6 +64,8 @@ import { sql as costControlAccess } from "./102_cost_control_access";
 import { sql as packagingStockAccess } from "./103_packaging_stock_access";
 import { sql as packagingStock } from "./104_packaging_stock";
 import { sql as northNoFloor } from "./105_north_no_floor";
+import { sql as lgFlows } from "./106_lg_flows";
+import { sql as opsAttendance } from "./107_ops_attendance";
 import { sql as fnOrderType } from "./100_fn_order_type";
 import { sql as ippUnits } from "./081_ipp_units";
 import { sql as logistics } from "./082_logistics";
@@ -139,4 +141,6 @@ export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   { version: 103, name: "packaging_stock_access", sql: packagingStockAccess },
   { version: 104, name: "packaging_stock", sql: packagingStock },
   { version: 105, name: "north_no_floor", sql: northNoFloor },
+  { version: 106, name: "lg_flows", sql: lgFlows },
+  { version: 107, name: "ops_attendance", sql: opsAttendance },
 ];

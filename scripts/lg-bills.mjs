@@ -19,8 +19,8 @@ function format(h, file) {
   if (h.includes("awb number")) return ["Prozo","awb number","total pricing for shipment exc gst",null,"weight",
     r => r.mode ? String(r.mode).toUpperCase() : key(r["reverse order"]) ? "DTO" : status(r.status)];
   if (h.includes("gross_amount")) return ["Delhivery",h.includes("awb") ? "awb" : "waybill_num","gross_amount","quantity","charged_weight",
-    // Recon's shipment type takes precedence. Three "other charge" rows are DTO pickups.
-    r => /pickup/i.test(r.package_type) || /dto|reverse/i.test(r.status + r["shipment type"]) ? "DTO" :
+    // Recon's shipment type takes precedence. "Other charge" rows are fees, not shipments, whatever their package type says.
+    r => /^other/i.test(String(r["shipment type"] ?? "").trim()) ? "OTHER" : /pickup/i.test(r.package_type) || /dto|reverse/i.test(r.status + r["shipment type"]) ? "DTO" :
       status(/forward|rto/i.test(r["shipment type"]) ? r["shipment type"] : r.status)];
   if (h.includes("tracking_id")) return ["Ekart","tracking_id","net_revenue",null,"billeable_weight",
     r => /rvp|reverse/i.test(r.shipment_type + r.movement_type) ? "DTO" : status(r.shipment_type)];
@@ -97,10 +97,4 @@ export function billingMonth(files, period) {
   }
   if (months.size !== 1 || !/^(2026-(0[4-9]|1[0-2])|2027-0[1-3])$/.test([...months][0])) throw Error("Use a single bill month. Supply YYYY-MM if filenames lack a month.");
   return [...months][0] + "-01";
-}
-
-export function invoiceCourier(row, month) {
-  if (row.courier === "Blitz" && month >= "2026-11-01" && key(row.service) === "hyperlocal")
-    return "Blitz Hyperlocal (Q-Com)";
-  return row.courier;
 }
