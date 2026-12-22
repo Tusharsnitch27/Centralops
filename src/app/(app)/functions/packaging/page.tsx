@@ -1,7 +1,3 @@
-import { AverageInsights } from "@/components/aop/AverageInsights";
-import { averageInsights, customSpan } from "@/components/aop/summaryMath";
-import { summaryTree } from "@/server/aop/summaryData";
-import { loadModel } from "@/server/aop/model";
 import { today } from "@/lib/dates";
 import Link from "next/link";
 import { ButtonLink, EmptyState, NoAccess } from "@/components/ui";
@@ -31,17 +27,12 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const view = sp.v === "history" || sp.v === "rates" ? sp.v : "month";
   const period = sp.m && months.some((m) => m.period === sp.m) ? sp.m : (months.find((m) => m.status === "open") ?? months[0])?.period;
   const [d, history, rates] = await Promise.all([period && view === "month" ? packagingMonth(period) : null, view === "history" ? packagingHistory() : null, view === "rates" ? loadRates() : null]);
-  const model = cycle && view === "month" ? await loadModel(cycle.id) : null;
-  const tree = model && await summaryTree(model);
-  const focus = tree && (period && tree.closed.includes(period) ? period : tree.lastClosed);
   const qs = (o: Record<string, string | undefined>) => `/functions/packaging?${new URLSearchParams(Object.entries({ cycle: cycles.length > 1 ? cycle?.id : undefined, v: view, m: period, ...o }).filter(([, v]) => v) as [string, string][])}`;
 
   return (
     <div className="animate-fade-in">
-      <AopHeader analysis active="packaging" cycleId={cycle?.id ?? null} cycles={cycles} title="Packaging"
+      <AopHeader analysis keep={sp} active="packaging" cycleId={cycle?.id ?? null} cycles={cycles} title="Packaging"
         subtitle="Packages dispatched × rate in force that day, by AOP line — live this month, frozen into the AOP at month end." />
-      {tree && focus && <AverageInsights labels={tree.labels}
-        ins={averageInsights({ ...tree, functions: tree.functions.filter((fn) => fn.name === "Packaging") }, customSpan(tree, focus, focus))} />}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="seg">
           {([["month", "Month view"], ["history", "Month on month"], ["rates", "Rates"]] as const).map(([k, l]) => <Link key={k} href={qs({ v: k })} data-on={view === k} className="seg-item">{l}</Link>)}

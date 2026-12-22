@@ -101,18 +101,66 @@ export function proposeSplit(available: number, stages: { target: string; requir
 }
 
 /**
- * Attendance role (sub_department) → the stage names it works. Matched only against the pool's own function's stages, so a
- * Dispatch person in B2C Forward lands on Manifest and in B2B Forward on Loader. Roles not listed (DEO, Security, Housekeeping,
- * Not captured) are support / overhead and are never auto-assigned.
+ * Attendance role → the stage names it works. Matched only against the pool's own function's stages, so a Dispatch person in
+ * B2C Forward lands on Manifest and in B2B Forward on Loader. A role with no matching stage target stays unassigned and visible.
  * ponytail: constant, not an editable table — move to a dated table when Ops starts changing it.
  */
 export const ROLE_STAGES: Record<string, string[]> = {
-  Picker: ["Picker"], Packer: ["Packer"], Manifest: ["Manifest"], Dispatch: ["Manifest", "Loader", "Dispatch"],
-  QC: ["Processing & QC", "QC+Repack"], Checking: ["Processing", "Processing & QC"], "Return Processing": ["Processing", "Processing & QC"],
-  Putaway: ["Putaway"], "Loading/Unloading": ["Unloader", "Loader"], Auditor: ["Audit", "CC", "CC/Audit"],
+  Picker: ["Picker"], Packer: ["Packer"], Manifest: ["Manifest"], Dispatch: ["Manifest", "Loader", "Dispatch"], "Gunny Bags & Label": ["Bagging", "Encoding/Stickering"], "Tag-Loop": ["Tagloop"],
+  QC: ["Processing & QC", "QC+Repack"], Checking: ["Processing", "Processing & QC"], "Return Processing": ["Processing", "Processing & QC"], SPF: ["SPF"], WPR: ["WPR"],
+  Receiving: ["Receiving"], Ratio: ["Ratio"], Putaway: ["Putaway"], "Loading/Unloading": ["Unloader", "Loader"], Auditor: ["Audit", "CC", "CC/Audit"], Consolidation: ["Consolidation"],
 };
 /** People whose attendance title is an HR grade, not a role: placed by workload instead (decision 21 Nov 2026). */
 export const WORKLOAD_ROLE = "Unclassified";
+/** Roles that run the building, not a process: counted as present, never placed on a stage. */
+export const SUPPORT_ROLES = ["Support", "DEO", "Security", "Housekeeping"];
+
+/** Process words inside attendance designations (South from 17 Dec 2026, North throughout). First match wins. */
+const TITLES: [RegExp, string][] = [
+  [/security|house ?keeping|driver|\berp\b|\bdeo\b/i, "Support"],
+  [/associate|executive|manager|manger|supervisor|team lead|^helper$|^mst$|^admin$|^logistics/i, WORKLOAD_ROLE],
+  [/gunny|\blabel/i, "Gunny Bags & Label"], [/tag-?loop/i, "Tag-Loop"], [/consolidation/i, "Consolidation"], [/ratio/i, "Ratio"], [/cycle count|audit/i, "Auditor"],
+  [/put-?away/i, "Putaway"], [/^spf/i, "SPF"], [/^wpr/i, "WPR"], [/^receiving/i, "Receiving"], [/^qc\b|^q\.c/i, "QC"], [/^processing$/i, "Return Processing"],
+  [/^pick/i, "Picker"], [/^pack/i, "Packer"], [/manifest/i, "Manifest"],
+];
+/**
+ * Role of one attendance row. The sub-department wins; when it is blank or "Unclassified" the designation names the process.
+ * A title that is neither a process nor an HR grade is returned as written, so it shows up as "no stage for this role" instead
+ * of vanishing. Applied per attendance day, so a label counts only from the day attendance carries it.
+ */
+export function roleOf(sub: string | null | undefined, designation: string | null | undefined): string {
+  const s = String(sub ?? "").trim(), d = String(designation ?? "").trim();
+  if (s && s !== WORKLOAD_ROLE) return s;
+  return TITLES.find(([re]) => re.test(d))?.[1] ?? (d || WORKLOAD_ROLE);
+}
+
+/**
+ * Processes each department is laid out for (WH Infra Capacity sheet, rows 3–23) → the attendance roles that show them staffed.
+ * A checklist of names only: the sheet's design capacity and November norms are not attendance and are not used here.
+ */
+export const IDEAL_ROLES: Record<string, Record<string, string[]>> = {
+  "B2C Forward": { Picking: ["Picker"], Packing: ["Packer"], Manifest: ["Manifest", "Dispatch"] },
+  "B2C Return": { Receiving: ["Receiving"], QC: ["QC", "Return Processing", "Checking"], SPF: ["SPF"], WPR: ["WPR"] },
+  "B2B Forward": { Picking: ["Picker"], Packing: ["Packer"], "Gunny Bags & Label": ["Gunny Bags & Label"], "Manifest & Dispatch": ["Manifest", "Dispatch"] },
+  "B2B Return": { Receiving: ["Receiving"], Processing: ["Return Processing", "Checking"], QC: ["QC"], SPF: ["SPF"] },
+  Inward: { Ratio: ["Ratio"] },
+  Inventory: { "CC / Audit": ["Auditor"], Putaway: ["Putaway"], Consolidation: ["Consolidation"], WBC: ["WBC"] },
+  "Ops & Logistics": { "Logistics in / out": ["Loading/Unloading", "Dispatch"] },
+};
+
+/** How much of a department's attendance names a process. present = observed + unclassified + support + unmapped, always. */
+export function roleCover(fn: string, roles: { role: string; de: number }[]) {
+  const c = { present: 0, observed: 0, unclassified: 0, support: 0, unmapped: 0 }, unmappedRoles = new Set<string>();
+  const ideal = Object.entries(IDEAL_ROLES[fn] ?? {}), known = new Set([...Object.keys(ROLE_STAGES), ...ideal.flatMap(([, r]) => r)]);
+  for (const r of roles) {
+    c.present += r.de;
+    if (r.role === WORKLOAD_ROLE || r.role === "Not captured") c.unclassified += r.de;
+    else if (SUPPORT_ROLES.includes(r.role)) c.support += r.de;
+    else if (known.has(r.role)) c.observed += r.de;
+    else { c.unmapped += r.de; unmappedRoles.add(r.role); }
+  }
+  return { ...c, unmappedRoles: [...unmappedRoles], missing: ideal.filter(([, rs]) => !roles.some((r) => r.de > 0 && rs.includes(r.role))).map(([n]) => n) };
+}
 
 /**
  * Auto split for one pool from attendance roles. stages = the pool's own stages, required DE already scaled to the pool's share.

@@ -3,6 +3,7 @@ import { one, q, tx } from "../db";
 import { SOP_CUTOVER } from "../sop/sync";
 import { guessFunc } from "./model";
 import { autoDeployDays } from "../wcm/daily";
+import { roleOf } from "../wcm/ops";
 
 /**
  * Pulls daily manpower from the warehouse manpower tool's read-only API and keeps only heads per day × site × function.
@@ -136,14 +137,14 @@ async function fetchDay(url: string, day: string) {
   return r.missing ? r : { missing: false as const, ...parseManpower(r.body) };
 }
 
-/** Attendance roles: availability rows (date × facility × post-transfer department × sub_department × designation × shift) summed to role × shift. */
+/** Attendance roles: availability rows (date × facility × post-transfer department × sub_department × designation × shift) summed to role × shift. The role comes from roleOf. */
 export function parseRoles(body: unknown, day: string) {
   const rows = (body as { rows?: unknown })?.rows;
   if (!Array.isArray(rows)) throw new Error("The availability API didn't return { rows: [...] }");
   const agg = new Map<string, { site: string; func: string; role: string; shift: string; de: number }>();
   for (const r of rows as Record<string, unknown>[]) {
     if (r.date !== day) continue;
-    const x = { site: String(r.facility ?? ""), func: String(r.department ?? ""), role: String(r.sub_department ?? "") || "Not captured", shift: String(r.shift ?? "") || "Unspecified", de: Number(r.present_day_equivalent) || 0 };
+    const x = { site: String(r.facility ?? ""), func: String(r.department ?? ""), role: roleOf(r.sub_department as string, r.designation as string), shift: String(r.shift ?? "") || "Unspecified", de: Number(r.present_day_equivalent) || 0 };
     if (!x.site || !x.func) continue;
     const k = [x.site, x.func, x.role, x.shift].join("|"), cur = agg.get(k);
     if (cur) cur.de += x.de; else agg.set(k, x);

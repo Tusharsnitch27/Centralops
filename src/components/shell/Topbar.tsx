@@ -21,7 +21,7 @@ export function Topbar({ unread, user }: { unread: number; counts?: Record<strin
   return (
     <div className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur-md print:hidden">
       <div className="flex h-14 items-center gap-2 px-4 md:px-6">
-        <Link href="/" className="flex shrink-0 items-center gap-2 lg:hidden">
+        <Link href="/" aria-label="Central Ops home" className="flex shrink-0 items-center gap-2 lg:hidden">
           <LogoMark size={26} />
         </Link>
         <PageTitle />

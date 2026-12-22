@@ -61,7 +61,7 @@ export default async function TplPage({ searchParams }: { searchParams: Promise<
   const u = await entitledUser("cost_control");
   if (!u) return <NoAccess what="Cost Control" />;
   const [cycles, cycle, snap] = await Promise.all([listCycles(), resolveCycle(sp.cycle), currentSnapshot()]);
-  const header = <AopHeader analysis active="warehouse" cycleId={cycle?.id ?? null} cycles={cycles} title="3PL comparison"
+  const header = <AopHeader analysis keep={sp} active="warehouse" cycleId={cycle?.id ?? null} cycles={cycles} title="3PL comparison"
     subtitle="The last 3 complete months of Snitch volumes per stage, priced through each 3PL tariff in its native unit, beside the Cost Master booked cost."
     actions={<Link href="/functions/warehouse" className="text-[12.5px] text-ink-3 hover:text-ink">← Warehouse cost master</Link>} />;
   if (!snap) return <div>{header}<div className="card"><EmptyState title="No Cost Master snapshot" body="Load the Cost Master first." /></div></div>;

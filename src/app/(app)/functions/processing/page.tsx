@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { EmptyState } from "@/components/ui";
-import { AopHeader } from "@/components/aop/AopNav";
+import { AopHeader, carry, pickedMonth } from "@/components/aop/AopNav";
 import { cpi, n0, n1, Pickers } from "@/components/aop/processing/bits";
 import { entitledUser } from "@/server/auth/grants";
 import { NoAccess } from "@/components/ui";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/cn";
 
 export const metadata = { title: "Cost Control · Processing" };
 
-type SP = { month?: string; wh?: string; cycle?: string };
+type SP = { month?: string; wh?: string; site?: string; from?: string; to?: string; mode?: string; cycle?: string };
 
 /** Cost Control › Processing: actual output, heads the output needed at IPP vs current heads, actual cost per item — per stream × process. */
 export default async function ProcessingPage({ searchParams }: { searchParams: Promise<SP> }) {
@@ -22,13 +22,13 @@ export default async function ProcessingPage({ searchParams }: { searchParams: P
   const u = await entitledUser("cost_control");
   if (!u) return <NoAccess what="Cost Control" />;
   const [cycles, cycle, months] = await Promise.all([listCycles(), resolveCycle(sp.cycle), processingMonths()]);
-  const month = sp.month && months.includes(sp.month) ? sp.month : months[0];
-  const wh = sp.wh === "South" || sp.wh === "North" ? sp.wh : "Both";
+  const month = months.find((m) => m === pickedMonth(sp)) ?? months[0];
+  const wh = (["South", "North"] as const).find((s) => s === (sp.wh ?? sp.site)) ?? "Both";
   const whs: Wh[] = wh === "Both" ? ["South", "North"] : [wh];
   const href = (o: { month?: string; wh?: string }) =>
-    `/functions/processing?${new URLSearchParams(Object.entries({ cycle: cycles.length > 1 ? cycle?.id : undefined, month, wh, ...o }).filter(([, v]) => v) as [string, string][])}`;
+    `/functions/processing?${new URLSearchParams(Object.entries({ ...carry(sp), site: undefined, cycle: cycles.length > 1 ? cycle?.id : undefined, month, wh, ...o }).filter(([, v]) => v) as [string, string][])}`;
 
-  const header = <AopHeader analysis active="processing" cycleId={cycle?.id ?? null} cycles={cycles} title="Processing"
+  const header = <AopHeader analysis keep={sp} active="processing" cycleId={cycle?.id ?? null} cycles={cycles} title="Processing"
     actions={<Link href="/functions/processing/daily" className="rounded-md px-2 py-1 text-[12.5px] font-medium ring-1 ring-inset ring-line hover:bg-subtle">Daily planner →</Link>} />;
   if (!month) return <div className="animate-fade-in">{header}<div className="card"><EmptyState title="No processing data yet" /></div></div>;
 

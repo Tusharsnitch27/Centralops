@@ -2,6 +2,7 @@ import "server-only";
 import { q } from "../db";
 import { sfQuery } from "../snowflake";
 import type { AttributionRow } from "./processingTypes";
+import { returnPickups } from "../wcm/dayMath";
 
 /**
  * Logistics volumes by channel + interim cost attribution (until the Cost Master's channel-split tab exists).
@@ -17,6 +18,8 @@ import type { AttributionRow } from "./processingTypes";
  * aop_channel_volume rows (family = 'logistics'):
  *  metric 'shipments'          forward AWBs (incl. RTO) per day × warehouse × channel
  *  metric 'rvp'                reverse pickups
+ *  metric 'rvp:<Vendor>'       B2B: that vendor's reverse AWBs, so its forward AWBs = shipments:<Vendor> − rvp:<Vendor>
+ *  metric 'return_pickup:<Courier>'  store returns picked up (pullStoreReturns); 'No pickup' = raised, no AWB or pickup yet
  *  metric 'shipments:<Vendor>' B2C: forward AWBs only (no RTO, no reverse); B2B: every AWB of that vendor; <Vendor> = the AOP Logistics item name. Courier rates
  *                              are all-in (forward + RTO + DTO billed ÷ forward AWBs), so pricing RTO / reverse AWBs again double counts
  */
@@ -90,15 +93,38 @@ export async function pullLogisticsVolumes(from = LOGISTICS_FROM) {
     put(r, r.dir === "rvp" ? "rvp" : "shipments");
     // B2C couriers: forward only (their rate is all-in); B2B vendors keep every AWB, since some bill reverse only
     if (r.dir === "fwd" || r.channel.startsWith("B2B")) put(r, `shipments:${r.vendor}`);
+    if (r.dir === "rvp" && r.channel.startsWith("B2B")) put(r, `rvp:${r.vendor}`);
   }
   const v = [...m.values()];
-  await q(`delete from aop_channel_volume where family = 'logistics' and day >= $1`, [from]);
+  await q(`delete from aop_channel_volume where family = 'logistics' and day >= $1 and metric not like 'return_pickup:%'`, [from]);
+  await insertVolumes(v);
+  return { read: rows.length, written: v.length, from };
+}
+
+async function insertVolumes(v: { day: string; warehouse: string; channel: string; metric: string; qty: number; source: string }[]) {
   for (let i = 0; i < v.length; i += 2000) {
     const c = v.slice(i, i + 2000);
     await q(`insert into aop_channel_volume (day, warehouse, family, channel, metric, qty, source)
              select d::date, w, 'logistics', ch, mt, n, s from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::numeric[], $6::text[]) as t(d, w, ch, mt, n, s)`,
       [c.map((x) => x.day), c.map((x) => x.warehouse), c.map((x) => x.channel), c.map((x) => x.metric), c.map((x) => x.qty), c.map((x) => x.source)]);
   }
+}
+
+/**
+ * Store returns by pickup day (Snowflake STORE_RETURN_OPERATIONS, read-only): one row per return request with its AWB, courier and
+ * pickup date. It holds shipments only, no weight and no billed amount, so the ₹ comes from the RVP bill's rate per LR (dayCost).
+ * The source keeps a moving window, so only days inside it are replaced.
+ */
+export async function pullStoreReturns() {
+  const rows = await sfQuery<{ awb: string | null; courier: string | null; day: string | null; site: string; asked: string }>(
+    `SELECT TRACKING_NUMBER AS awb, COURIER_PARTNER AS courier, TO_VARCHAR(TRACKING_PICK_DATE::date, 'YYYY-MM-DD') AS day,
+       CASE UPPER(WAREHOUSE_REGION) WHEN 'NORTH' THEN 'North' WHEN 'SOUTH' THEN 'South' ELSE 'Other' END AS site, TO_VARCHAR(ORDER_DATE::date, 'YYYY-MM-DD') AS asked
+     FROM SNITCH_DB.MAPLEMONK.STORE_RETURN_OPERATIONS WHERE ORDER_DATE IS NOT NULL`);
+  const v = returnPickups(rows).map((r) => ({ day: r.day, warehouse: r.site, channel: "B2B Retail", metric: `return_pickup:${r.key}`, qty: r.n, source: "store_return_operations" }));
+  const from = v.map((x) => x.day).sort()[0];
+  if (!from) return { read: rows.length, written: 0, from: null }; // an empty read never clears what is stored
+  await q(`delete from aop_channel_volume where family = 'logistics' and metric like 'return_pickup:%' and day >= $1`, [from]);
+  await insertVolumes(v);
   return { read: rows.length, written: v.length, from };
 }
 

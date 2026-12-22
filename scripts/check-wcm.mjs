@@ -113,6 +113,20 @@ assert.equal(a.lines.length, 0);
 a = autoSplit(5, [{ role: "Picker", de: 8 }], st);
 assert.ok(a.lines.reduce((x, l) => x + l.de, 0) <= 5);
 
+// attendance roles: a designation names the process when the sub-department is blank or "Unclassified"; HR grades stay unclassified
+const { roleOf, roleCover } = await import("../src/server/wcm/ops.ts");
+for (const [fn, sub, des, want] of [
+  ["B2C Forward", "Picker", "Picking", "Picker"], ["B2B Forward", "Unclassified", "Gunny Bag", "Gunny Bags & Label"], ["Inventory", "Unclassified", "Consolidation", "Consolidation"],
+  ["Inward", "Unclassified", "Ratio - Rfid Scanning", "Ratio"], ["Inventory", "Unclassified", "Cycle Count", "Auditor"], ["Inventory", "Unclassified", "CC Auditor/NF_Audit", "Auditor"],
+  ["B2B Return", "Unclassified", "Qc And Packing", "QC"], ["B2C Return", "Unclassified", "Wpr/Wbc", "WPR"], ["B2C Return", "Unclassified", "Spf, B2B Returns Cctv Footages", "SPF"],
+  ["B2C Return", "Unclassified", "Receiving & Obd", "Receiving"], ["Inward", "Unclassified", "Putaway - Return'S", "Putaway"], ["B2C Forward", "Unclassified", "Associate- Warehouse", "Unclassified"],
+  ["B2C Forward", "Unclassified", "SUPERVISOR", "Unclassified"], ["Ops", "Unclassified", "Logistics", "Unclassified"], ["Ops", "Unclassified", "Security Guard", "Support"], ["B2B Return", "Unclassified", "Associate - Erp", "Support"],
+  ["B2C Forward", "Unclassified", "Consolidation", "Consolidation"], ["B2C Return", "Unclassified", "Claims", "Claims"], ["Inward", "", "", "Unclassified"],
+]) assert.equal(roleOf(sub, des), want, `${fn} ${des}`);
+const cov = roleCover("B2B Forward", [{ role: "Picker", de: 10 }, { role: "Gunny Bags & Label", de: 3 }, { role: "Unclassified", de: 5 }, { role: "Support", de: 2 }, { role: "Claims", de: 1 }]);
+assert.deepEqual([cov.present, cov.observed, cov.unclassified, cov.support, cov.unmapped], [21, 13, 5, 2, 1]); // every present day-equivalent lands in exactly one bucket
+assert.deepEqual(cov.missing, ["Packing", "Manifest & Dispatch"]);
+
 // 3PL pricing: native units, region columns, unit-month storage, unpriced stages flagged (never ₹0)
 const { priceMonth } = await import("../src/server/wcm/tpl.ts");
 const vol = { inward: 1000, b2c_out: 2000, b2b_out: 500, storage_unit_days: 30000 };
@@ -134,6 +148,45 @@ assert.deepEqual([sd.total, sd.shared, sd.b2c, sd.b2b], [1800, 1000, 1350, 450])
 assert.equal(sd.b2c + sd.b2b, sd.total); assert.deepEqual(sd.missing, ["ot"]);
 assert.equal(sd.cpsB2c, 13.5); assert.equal(sd.cpuB2b, 0.45);
 assert.equal(splitDay([DL("wh", 100, "shared")], { b2c: 0, b2b: 0 }, { b2c: 0 }).b2c, null); // no dispatch ⇒ no split, no CPS
+
+// Daily estimate: latest billed rate up to the day's month; a missing or ambiguous rate leaves the shipments unpriced, never ₹0
+const { rateOn, priceUnits, recurringMonth, otState, returnPickups } = await import("../src/server/wcm/dayMath.ts");
+const RT = [{ key: "Bluedart", month: "2026-10-01", rate: 100 }, { key: "Bluedart", month: "2026-11-01", rate: 120 }, { key: "Ekart", month: "2026-11-01", rate: null }, { key: "Ekart", month: "2026-10-01", rate: 90 },
+  { key: "Two", month: "2026-11-01", rate: 5 }, { key: "Two", month: "2026-11-01", rate: 7 }, { key: "Future", month: "2027-01-01", rate: 9 }];
+assert.deepEqual(rateOn(RT, "Bluedart", "2026-12-01"), { rate: 120, month: "2026-11-01" });
+assert.deepEqual(rateOn(RT, "Bluedart", "2026-10-01"), { rate: 100, month: "2026-10-01" }); // never a later month's rate
+assert.deepEqual(rateOn(RT, "Ekart", "2026-12-01"), { rate: 90, month: "2026-10-01" });      // a returns-only bill has no forward rate
+assert.equal(rateOn(RT, "Two", "2026-12-01"), null); assert.equal(rateOn(RT, "Future", "2026-12-01"), null);
+assert.equal(rateOn([{ key: "Bluedart", month: "2026-03-01", rate: 80 }], "Bluedart", "2026-04-01").month, "2026-03-01"); // across the financial-year boundary, vintage shown
+let pu = priceUnits([{ key: "Bluedart", n: 10 }, { key: "Ekart", n: 2 }, { key: "Unknown", n: 3 }], RT, "2026-12-01");
+assert.deepEqual([pu.amount, pu.priced, pu.unpriced, pu.gaps, pu.vintage], [1380, 12, 3, ["Unknown 3"], ["2026-10-01", "2026-11-01"]]);
+assert.equal(priceUnits([{ key: "Unknown", n: 3 }], RT, "2026-12-01").amount, null);
+// warehousing: booked head as is; rent = latest booked; other heads = middle of the last three; one-offs left out
+const WL = (head, vals) => vals.map((amount, i) => ({ head, period: `2026-${String(8 + i).padStart(2, "0")}-01`, amount }));
+const W = [...WL("Rentals", [100, 100, 130]), ...WL("Utility Bills", [10, 90, 20]), ...WL("Miscellaneous (Ad-Hoc Cost)", [50, 60, 70]), ...WL("Diesel", [null, null, 12])];
+assert.deepEqual(recurringMonth(W, "2026-12-01"), { amount: 150, booked: false, vintage: ["2026-10-01"], oneOffs: ["Diesel", "Miscellaneous (Ad-Hoc Cost)"] });
+assert.deepEqual(recurringMonth(W.filter((l) => l.amount != null), "2026-10-01").amount, 232); assert.equal(recurringMonth(W.filter((l) => l.amount != null), "2026-10-01").booked, true);
+assert.equal(recurringMonth(W, "2026-07-01").amount, null);
+// OT: zero only when the feed covered the day; pending or unread hours stay unknown
+assert.equal(otState({ covered: true, approved: 0, pending: 0, hourly: null }).state, "none"); assert.equal(otState({ covered: true, approved: 0, pending: 0, hourly: null }).amount, 0);
+assert.equal(otState({ covered: false, approved: 0, pending: 0, hourly: 100 }).state, "awaiting"); assert.equal(otState({ covered: true, approved: 0, pending: 8, hourly: 100 }).state, "pending");
+assert.deepEqual([otState({ covered: true, approved: 12, pending: 0, hourly: 100 }).amount, otState({ covered: true, approved: 12, pending: 0, hourly: null }).amount], [1200, null]);
+const optional = splitDay([DL("wh", 100, "shared"), { ...DL("ot", null, "shared"), optional: true }], { b2c: 1, b2b: 1 }, { b2c: 1 });
+assert.deepEqual([optional.missing, optional.total], [[], 100]); // OT not in yet does not blank the baseline
+// store returns: one AWB = one shipment however many requests repeat it; self delivery and requests with no AWB are not billed shipments
+const RQ = (awb, courier, day = "2026-12-02", site = "South") => ({ awb, courier, day, site, asked: "2026-12-01" });
+const rp = returnPickups([RQ("A1", "bluedart"), RQ(" a1 ", "bluedart"), RQ("A2", "mudita_cargo"), RQ("A3", "self_delivery"), RQ(null, null, null), RQ("A4", "movemate", null)]);
+assert.deepEqual(rp.map((r) => [r.day, r.key, r.n]).sort(), [["2026-12-01", "No pickup", 2], ["2026-12-02", "Bluedart", 1], ["2026-12-02", "Mudita", 1], ["2026-12-02", "Self Delivery", 1]]);
+const { lineCoverage } = await import("../src/server/wcm/dayMath.ts");
+const lc = lineCoverage([{ day: "a", lines: [DL("mp:B2C", 1, "B2C"), DL("mp:B2B", 1, "B2B"), DL("lg", 5, "B2C")] }, { day: "b", lines: [DL("mp:B2C", 1, "B2C"), { ...DL("lg", 3, "B2C"), unpriced: 2 }] }, { day: "c", lines: [DL("mp", null, "shared"), DL("lg", null, "B2C")] }]);
+assert.deepEqual(lc.map((l) => [l.key, l.priced, l.of, l.unpriced, l.gap]), [["mp", 2, 3, 0, ["c"]], ["lg", 2, 3, 2, ["c"]]]);
+// cost per item by channel: one row per process, South and North apart; a process with no volume measure says so
+const { channelProcesses } = await import("../src/components/aop/channelProcesses.ts");
+const AR = (warehouse, process, amount, units, key, channel = "B2C Shopify") => ({ warehouse, process, amount, units, key, channel });
+const cp = channelProcesses([AR("South", "Picker", 10, 100, "B2C Shopify · Picker · attendance"), AR("North", "Picker", 20, 50, "B2C Shopify · Picker · attendance"), AR("South", "Processing", 5, 7, "B2C Returns Shopify · Processing · attendance")]);
+assert.deepEqual(cp, [{ label: "Picker", South: { amount: 10, units: 100 }, North: { amount: 20, units: 50 }, amount: 30 }, { label: "Returns · Processing", South: { amount: 5, units: 7 }, North: null, amount: 5 }]);
+const sh = channelProcesses([AR("South", "Storage & handling", 3, null, "Rentals · booked", "Shared"), AR("South", "Storage & handling", 4, null, "Diesel · booked", "Shared"), AR("South", "Storage & handling", 2, null, "Inventory · CC · attendance", "Shared")]);
+assert.deepEqual(sh.map((x) => [x.label, x.South.amount, x.South.units]), [["Rent, utilities, security and other site costs", 7, null], ["Inventory · CC", 2, null]]);
 
 console.log("wcm OK", { octBoth: oct.Both.source / 100, julKnown: jul.source / 100, julMissingLabourLines: 4, julPackaging: pt.source / 100 });
 

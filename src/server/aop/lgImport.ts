@@ -11,12 +11,13 @@ import { logActivity } from "../core/activity";
  */
 const num = (v: unknown) => { const s = String(v ?? "").replace(/[₹,\s]/g, ""); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; };
 const MONTHS: Record<string, string> = { apr: "04", april: "04", may: "05", jun: "06", june: "06", jul: "07", july: "07", aug: "08", sep: "09", sept: "09", oct: "10", nov: "11", dec: "12", jan: "01", feb: "02", mar: "03" };
-/** FY 2026-27 months: Apr–Dec 2026, Jan–Mar 2027. ponytail: fixed FY — take the year from the file once it carries one. */
-const month = (m: unknown) => {
-  const k = String(m).trim().toLowerCase().replace(/['’]?\s*\d+$/, "");
-  const mm = MONTHS[k];
+/** A month name on its own is FY 2026-27: Apr–Dec 2026, Jan–Mar 2027. A year in the cell wins ("Apr'27" is April 2027, not 2026).
+ *  ponytail: fixed FY for a bare month name; the files give no year. */
+export const month = (m: unknown) => {
+  const [, name = "", year] = /^([a-z]+)[\s'’.-]*(\d{4}|\d{2})?$/i.exec(String(m).trim()) ?? [];
+  const mm = MONTHS[name.toLowerCase()];
   if (!mm) throw new Error(`Unknown month "${String(m)}"`);
-  return `${Number(mm) <= 3 ? 2027 : 2026}-${mm}-01`;
+  return `${year ? 2000 + (Number(year) % 100) : Number(mm) <= 3 ? 2027 : 2026}-${mm}-01`;
 };
 const COURIER: Record<string, string> = { SR: "Shiprocket", BD: "Bluedart", Delh: "Delhivery", SFX: "Shadowfax", "Porter - QCom": "Porter Q-Com", "Pidge": "Pidge Quick", "Shadowfax RVP": "Shadowfax" };
 export const siteOf = (f: string) => /mewat|ggn|gurgaon|gurugram|north|tauru|haryana|luhari|noida/i.test(f) ? "North" : /bangalore|bengaluru|blr|south|sapl-wh|karnataka|kolar|yelahanka/i.test(f) ? "South" : "Other";
@@ -89,7 +90,7 @@ export function parseRvp(buf: ArrayBuffer): RvpRow[] {
     if (!a || /grand total/i.test(a)) { if (/grand total/i.test(a)) partner = null; return; }
     let m: string;
     try { m = month(a); } catch { return; }
-    const mp = /^mp[^a-z]/i.test(partner);
+    const mp = /^mp([^a-z]|$)/i.test(partner);
     out.push({ month: m, partner: mp ? "Movemate / Ekart (MP)" : partner[0] + partner.slice(1).toLowerCase(), flow: mp ? "Marketplace shipments" : "Store returns (RVP)",
       lrs: num(r[1]), boxes: num(r[2]), qty: num(r[3]), amount: num(r[4]), logistic: num(r[5]), adhoc: num(r[6]), kg: num(r[7]), cell: `Summary!A${i + 1}` });
   });
@@ -119,10 +120,24 @@ const datasets = {
   rvp: ["lg_rvp_month", "amount"],
 } as const;
 
-type Control = { period: string; rows: number; amount: number | null; missing: number };
+export type Control = { period: string; rows: number; amount: number | null; missing: number };
+
+/** Ends a check: carries the result out while the transaction rolls back. */
+class Checked<T> extends Error { constructor(readonly result: T) { super("check only"); } }
+const same = (a: Control | null | undefined, b: Control | null | undefined) => (a?.rows ?? 0) === (b?.rows ?? 0) && Math.abs((a?.amount ?? 0) - (b?.amount ?? 0)) < 0.005;
+
+/** What a file would do, without keeping any of it: the real load, rolled back. */
+export async function checkLogistics(...a: [actorId: string, kind: keyof typeof datasets, fileName: string, buf: ArrayBuffer]) {
+  try { return await load(...a, true); } catch (e) {
+    if (e instanceof Checked) return e.result as Awaited<ReturnType<typeof load>>;
+    throw e;
+  }
+}
+/** Replace the file's months. `seen` = the stored figures the person was shown; if another load changed them since, nothing is replaced. */
+export const loadLogistics = (actorId: string, kind: keyof typeof datasets, fileName: string, buf: ArrayBuffer, seen?: Control[]) => load(actorId, kind, fileName, buf, false, seen);
 
 /** Serialize replacements per dataset, including when a month has never been loaded. */
-export async function loadLogistics(actorId: string, kind: keyof typeof datasets, fileName: string, buf: ArrayBuffer) {
+async function load(actorId: string, kind: keyof typeof datasets, fileName: string, buf: ArrayBuffer, checkOnly: boolean, seen?: Control[]) {
   const source = `${fileName} · ${new Date().toISOString()}`;
   const [table, field] = datasets[kind];
   const data = kind === "b2ccat" ? parseB2cCat(buf) : kind === "b2c" ? parseB2c(buf) : kind === "rvp" ? parseRvp(buf) : parseB2b(buf);
@@ -135,6 +150,7 @@ export async function loadLogistics(actorId: string, kind: keyof typeof datasets
               (count(*) - count(${field}))::int as missing
        from ${table} where month = any($1::date[]) group by month order by month`, [months]);
     const before = await controls();
+    if (seen && months.some((m) => !same(before.find((b) => b.period === m), seen.find((b) => b.period === m)))) throw new Error("These months changed after you checked the file. Check it again.");
     await t.q(`delete from ${table} where month = any($1::date[])`, [months]);
     let posting: { filled: number; unmapped: B2cRow[]; differences: { line: string; period: string; billed: number; booked: number }[] } = { filled: 0, unmapped: [], differences: [] };
     if (kind === "b2ccat") {
@@ -166,10 +182,13 @@ export async function loadLogistics(actorId: string, kind: keyof typeof datasets
     }
     const after = await controls();
     if (after.some(r => r.missing === r.rows)) throw new Error("A month has no billed amounts. Check the cost column.");
+    const noSite = kind === "b2b" ? (data as LrRow[]).filter((r) => r.site === "Other") : [];
     const result = {
+      noSite: { rows: noSite.length, amount: noSite.reduce((sum, r) => sum + (r.freight ?? 0), 0) },
       rows: data.length, amount: after.some(r => r.missing) ? null : after.reduce((sum, r) => sum + Number(r.amount), 0),
       ...posting, controls: after.map(r => ({ ...r, previous: before.find(b => b.period === r.period) ?? null })),
     };
+    if (checkOnly) throw new Checked(result);
     await logActivity({ actorId, entityType: "aop_section", entityId: null,
       action: kind === "b2ccat" ? "logistics_b2c_cat_loaded" : `logistics_${kind}_loaded`,
       from: { controls: before }, to: { source, ...result },

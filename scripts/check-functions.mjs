@@ -579,3 +579,37 @@ assert.deepEqual(splitSavings(106194, 106518, 50), { extra: 324, rupees: 16200 }
   assert.deepEqual(extraBreakdown(500, null, null, null), { held: null, adhoc: null, volume: null, review: 500 });
   assert.deepEqual(extraBreakdown(500, 0, 0, -200), { held: 0, adhoc: 0, volume: 0, review: 500 });
 }
+
+// Staffing bridge: team − workload = extra − short ± staff shared inside the department, over the same comparable days only
+{
+  const { poolExcess, poolShortfall, bridge } = await import("../src/server/functions/planMath.ts");
+  assert.deepEqual(poolShortfall([{ heads: 12, needed: 10 }, { heads: 4, needed: 9 }]), [0, 3]);  // pool 16 / 19: short 3, all Marketplace's
+  assert.deepEqual(poolShortfall([{ heads: 12, needed: 10 }, { heads: 4, needed: 6 }]), [0, 0]);  // covered inside the department
+  /** One site-day of a department as cells: ₹1,000 South, ₹900 North per head-day. */
+  const pool = (ms, rate) => { const x = poolExcess(ms), s = poolShortfall(ms);
+    return ms.map((m, i) => ({ heads: m.heads, txn: m.txn === undefined ? 1 : m.txn, cost: m.heads * rate, neededHeads: m.needed, neededCost: m.needed == null ? null : m.needed * rate,
+      excessHeads: x[i], idleCost: x[i] == null ? null : x[i] * rate, shortCost: s[i] == null ? null : s[i] * rate })); };
+  const add = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] == null || b[k] == null ? null : a[k] + b[k]]));
+  // a week with extra days, short days and a day one channel covers the other
+  const week = [[[12, 10], [4, 9]], [[12, 10], [7, 6]], [[12, 10], [4, 6]], [[8, 10], [5, 9]], [[14, 10], [9, 6]], [[10, 10], [6, 6]], [[11, 10], [3, 6]]]
+    .map((d) => d.map(([heads, needed]) => ({ heads, needed })));
+  const south = week.map((d) => pool(d, 1000)), north = [...week].reverse().map((d) => pool(d, 900));
+  const both = south.map((d, i) => d.map((c, j) => add(c, north[i][j])));
+  for (const [name, days] of Object.entries({ south, north, both })) {
+    const team = bridge(days), one = [0, 1].map((j) => bridge(days.map((d) => [d[j]])));
+    for (const b of [team, ...one]) {
+      close(b.team - b.work, b.net); close(b.extra - b.short + b.shared, b.net);
+      assert.ok(b.extra > 0 && b.short >= 0, name);
+    }
+    close(team.shared, 0);                                                                       // whole department: sharing nets out
+    close(one[0].shared, -one[1].shared); close(one[0].extra + one[1].extra, team.extra); close(one[0].net + one[1].net, team.net);
+  }
+  close(bridge(both).net, bridge(south).net + bridge(north).net);                                // each site at its own rate, then summed
+  // a day without a workload figure is left out of all of them and shown apart
+  const gap = pool([{ heads: 9, needed: null, txn: null }], 1000), full = pool([{ heads: 9, needed: 7 }], 1000);
+  const b = bridge([full, gap]);
+  assert.deepEqual([b.days, b.of, b.team, b.work, b.extra, b.unmatchedDays, b.unmatchedCost], [1, 2, 9000, 7000, 2000, 1, 9000]);
+  assert.equal(bridge([gap]).team, null); assert.equal(bridge([gap]).extra, null);                // nothing comparable: unknown, never ₹0
+  assert.deepEqual(b.on, [true, false]);
+  console.log("staffing bridge OK");
+}

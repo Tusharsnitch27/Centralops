@@ -8,7 +8,7 @@ import { norms } from "./view";
 import { crewOf } from "./teams";
 import { daysIn } from "./aggregate";
 import { OVERVIEW_FN, perTxn, sumAll, type Site } from "./overviewMath";
-import { extraBreakdown, planDayHeads, poolExcess, shiftSplit, sumSites } from "./planMath";
+import { extraBreakdown, planDayHeads, poolExcess, poolShortfall, shiftSplit, sumSites } from "./planMath";
 import type { FnKey, FnSite } from "./types";
 
 const SITES: Site[] = ["South", "North"];
@@ -20,10 +20,12 @@ const mk = (d: string) => d.slice(0, 7);
  *  for the day's projection — what the attendance app staffs to. Both cost the site-month rate, as actual. excess heads = the department pool's
  *  excess for the site-day shared back to its functions (planMath.poolExcess); idle cost = excess × that site-month's rate. */
 export type DodCell = { heads: number | null; neededHeads: number | null; cost: number | null; neededCost: number | null; txn: number | null; perTxn: number | null; projected: number | null; planHeads: number | null;
-  excessHeads: number | null; idleCost: number | null };
+  excessHeads: number | null; idleCost: number | null;
+  /** cost of the heads the department pool was short that site-day (planMath.poolShortfall); an equivalent, not money saved */
+  shortCost: number | null };
 export type Deploy = { day: string; site: Site; fromDept: string; toDept: string; heads: number };
-export type Allocation = ReturnType<typeof extraBreakdown>;
-export type DodData = { allocations: Record<FnKey, Allocation[]>; inventory: (number | null)[]; days: string[]; rows: Record<string, Record<Key, DodCell>>; deploys: Deploy[] };
+export type Allocation = ReturnType<typeof extraBreakdown> & { day: string };
+export type DodData = { pay: { site: Site; month: string; basis: "booked" | "calculated" | null; rate: number | null }[]; allocations: Record<FnKey, Allocation[]>; inventory: (number | null)[]; days: string[]; rows: Record<string, Record<Key, DodCell>>; deploys: Deploy[] };
 
 const monthsOf = (from: string, to: string) => { const ms: string[] = []; for (let m = monthStart(from); m <= to; m = addMonths(m, 1)) ms.push(m); return ms; };
 
@@ -75,22 +77,23 @@ export async function dayOnDay(site: FnSite, from: string, to: string): Promise<
       const fnRow = k !== "support" && k !== "total", nm = fnRow ? plan.norm.get(`${k}|${s}|${d}`) : undefined;
       const nh = c.txn == null || !nm?.uph ? null : c.txn / nm.uph + nm.crew; // the items handled that day at the norm (none handled → the crew)
       return { heads: c.heads, txn: c.txn, rate, cost: c.heads == null || rate == null ? null : c.heads * rate, covered: h == null || rate == null ? null : h * rate, neededHeads: nh, neededCost: nh == null || rate == null ? null : nh * rate,
-        planHeads: fnRow ? plan.get(`${k}|${s}|${d}`) ?? null : null, excessHeads: null as number | null, idleCost: null as number | null,
+        planHeads: fnRow ? plan.get(`${k}|${s}|${d}`) ?? null : null, excessHeads: null as number | null, idleCost: null as number | null, shortCost: null as number | null,
         projected: fnRow ? proj.get(`${k}|${s}|${d}`) ?? null : null };
     };
     for (const k of KEYS) perK[k] = sites.map((s) => siteCell(k, s));
     // excess per department pool and site-day, shared back to its functions; idle ₹ on the same basis
     sites.forEach((_, i) => {
       for (const dept of depts) {
-        const fns = FNS.filter((f) => OVERVIEW_FN[f].dept === dept), xs = poolExcess(fns.map((f) => ({ heads: perK[f][i]!.heads, needed: perK[f][i]!.neededHeads })));
-        fns.forEach((f, j) => { const p = perK[f][i]!; p.excessHeads = xs[j]!; p.idleCost = xs[j] == null || p.rate == null ? null : xs[j]! * p.rate; });
+        const fns = FNS.filter((f) => OVERVIEW_FN[f].dept === dept), members = fns.map((f) => ({ heads: perK[f][i]!.heads, needed: perK[f][i]!.neededHeads }));
+        const xs = poolExcess(members), short = poolShortfall(members);
+        fns.forEach((f, j) => { const p = perK[f][i]!, rs = (h: number | null) => (h == null || p.rate == null ? null : h * p.rate); p.excessHeads = xs[j]!; p.idleCost = rs(xs[j]!); p.shortCost = rs(short[j]!); });
       }
     });
     for (const k of KEYS) {
       const per = perK[k], sum = (f: (p: (typeof per)[number]) => number | null) => sumSites(per.map(f));
       const cost = sum((p) => p.cost), txn = sum((p) => p.txn);
       cells[k] = { heads: sum((p) => p.heads), neededHeads: sum((p) => p.neededHeads), cost, neededCost: sum((p) => p.neededCost), txn, perTxn: perTxn(sum((p) => p.covered), txn), projected: sum((p) => p.projected), planHeads: sum((p) => p.planHeads),
-        excessHeads: sum((p) => p.excessHeads), idleCost: sum((p) => p.idleCost) };
+        excessHeads: sum((p) => p.excessHeads), idleCost: sum((p) => p.idleCost), shortCost: sum((p) => p.shortCost) };
     }
     for (const fn of FNS) {
       const cell = cells[fn];
@@ -103,7 +106,7 @@ export async function dayOnDay(site: FnSite, from: string, to: string): Promise<
         const workCost = days == null ? null : days / daysIn(d) * p.rate!;
         // Retail's rulebook plan is awaiting validation. Never infer a planning charge from it.
         const volume = fn === "b2b_retail" || p.planHeads == null ? null : (p.planHeads - p.neededHeads!) * p.rate!;
-        allocations[fn].push(extraBreakdown(p.idleCost!, held, workCost, volume));
+        allocations[fn].push({ day: d, ...extraBreakdown(p.idleCost!, held, workCost, volume) });
       });
     }
     // total needed = the 7 functions' needed heads + support as it was, only when every function's is known; total excess = Σ functions'
@@ -113,9 +116,11 @@ export async function dayOnDay(site: FnSite, from: string, to: string): Promise<
     t.planHeads = sumAll([...FNS.map((f) => cells[f].planHeads), sup.heads]);
     t.excessHeads = sumAll(FNS.map((f) => cells[f].excessHeads));
     t.idleCost = sumAll(FNS.map((f) => cells[f].idleCost));
+    t.shortCost = sumAll(FNS.map((f) => cells[f].shortCost));
     rows[d] = cells;
   }
-  return { days, rows, deploys, allocations, inventory };
+  const pay = sites.flatMap((site) => months.map((month) => { const m = cb.monthCost.get(`${site}|${month}`); return { site, month, basis: m?.basis ?? null, rate: m?.rate ?? null }; }));
+  return { pay, days, rows, deploys, allocations, inventory };
 }
 
 /** Deployments per day, receiving site and department pair (attendance strings mapped through mp_site_map / mp_func_map). */

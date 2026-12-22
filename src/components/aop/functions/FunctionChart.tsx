@@ -24,6 +24,7 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
   data: FnChartPoint[]; heads: string; received: string; overlay: string | null; height?: number;
 }) {
   if (data.some((d) => d.neededAsIs !== undefined)) return <ScenarioChart data={data} height={height} />;
+  if (!data.some((d) => d.received != null || d.processed != null || d.projected != null)) return <p className="py-10 text-center text-[13px] text-ink-3">No volume for these dates and site yet.</p>;
   const hasIssues = data.some((d) => d.issues != null), hasOverlay = overlay != null && data.some((d) => d.overlay != null);
   const maxIss = Math.max(1, ...data.map((d) => d.issues ?? 0));
   type K = { label: string; line?: string; box?: string; edge?: string; dash?: boolean };
@@ -48,17 +49,16 @@ export function FunctionChart({ data, heads, received, overlay, height = 300 }: 
             ))}
           </span>
         ))}
-        <span className="ml-auto text-ink-4"><span style={{ color: VOL }}>units</span> left · <span style={{ color: CPU }}>₹ per unit</span> right</span>
       </div>
       <ResponsiveContainer width="100%" height={height}>
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }} barGap={2} barCategoryGap="20%">
           <CartesianGrid vertical={false} stroke="var(--color-line)" />
           <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: "var(--color-line)" }} tick={{ fontSize: 11, fill: "var(--color-ink-3)" }} minTickGap={12} />
-          <YAxis yAxisId="u" tickLine={false} axisLine={false} width={48} tick={{ fontSize: 11, fill: VOL, fillOpacity: 0.75 }} tickFormatter={(v: number) => num(v)} />
-          <YAxis yAxisId="r" orientation="right" tickLine={false} axisLine={false} width={44} tick={{ fontSize: 11, fill: CPU, fillOpacity: 0.75 }} tickFormatter={(v: number) => `₹${v}`} />
+          <YAxis yAxisId="u" tickLine={false} axisLine={false} width={62} label={{ value: "Units", angle: -90, position: "insideLeft", style: { fontSize: 11, fill: VOL, textAnchor: "middle" } }} tick={{ fontSize: 11, fill: VOL, fillOpacity: 0.75 }} tickFormatter={(v: number) => num(v)} />
+          <YAxis yAxisId="r" orientation="right" tickLine={false} axisLine={false} width={58} label={{ value: "₹ per unit", angle: 90, position: "insideRight", style: { fontSize: 11, fill: CPU, textAnchor: "middle" } }} tick={{ fontSize: 11, fill: CPU, fillOpacity: 0.75 }} tickFormatter={(v: number) => `₹${v}`} />
           {/* issues sit low on their own scale; overlay on 0–100 % */}
-          <YAxis yAxisId="i" hide domain={[0, maxIss * 4]} />
-          <YAxis yAxisId="p" hide domain={[0, 100]} />
+          <YAxis yAxisId="i" hide width={0} domain={[0, maxIss * 4]} />
+          <YAxis yAxisId="p" hide width={0} domain={[0, 100]} />
           <Tooltip cursor={{ fill: "rgb(127 127 127 / 0.06)" }} content={({ active, payload }) => {
             if (!active || !payload?.length) return null;
             const p = payload[0]!.payload as FnChartPoint;
@@ -100,15 +100,14 @@ function ScenarioChart({ data, height }: { data: FnChartPoint[]; height: number 
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-ink-3">
         {[{ label: "Store orders on rulebook days", box: REC }, { label: "Store orders as placed", line: PROJ, dash: true },
-          { label: "Heads needed, on rulebook days", line: NEED }, { label: "Heads needed, as placed", line: NEED, dash: true }].map(key)}
-        <span className="ml-auto text-ink-4"><span style={{ color: VOL }}>units</span> left · <span style={{ color: NEED }}>heads</span> right</span>
+          { label: "Staff needed, on rulebook days", line: NEED }, { label: "Staff needed, as placed", line: NEED, dash: true }].map(key)}
       </div>
       <ResponsiveContainer width="100%" height={height}>
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }} barCategoryGap="20%">
           <CartesianGrid vertical={false} stroke="var(--color-line)" />
           <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: "var(--color-line)" }} tick={{ fontSize: 11, fill: "var(--color-ink-3)" }} minTickGap={12} />
-          <YAxis yAxisId="u" tickLine={false} axisLine={false} width={48} tick={{ fontSize: 11, fill: VOL, fillOpacity: 0.75 }} tickFormatter={(v: number) => num(v)} />
-          <YAxis yAxisId="h" orientation="right" tickLine={false} axisLine={false} width={36} tick={{ fontSize: 11, fill: NEED, fillOpacity: 0.9 }} tickFormatter={(v: number) => num(v)} />
+          <YAxis yAxisId="u" tickLine={false} axisLine={false} width={62} label={{ value: "Units", angle: -90, position: "insideLeft", style: { fontSize: 11, fill: VOL, textAnchor: "middle" } }} tick={{ fontSize: 11, fill: VOL, fillOpacity: 0.75 }} tickFormatter={(v: number) => num(v)} />
+          <YAxis yAxisId="h" orientation="right" tickLine={false} axisLine={false} width={52} label={{ value: "Staff", angle: 90, position: "insideRight", style: { fontSize: 11, fill: NEED, textAnchor: "middle" } }} tick={{ fontSize: 11, fill: NEED, fillOpacity: 0.9 }} tickFormatter={(v: number) => num(v)} />
           <Tooltip cursor={{ fill: "rgb(127 127 127 / 0.06)" }} content={({ active, payload }) => {
             if (!active || !payload?.length) return null;
             const p = payload[0]!.payload as FnChartPoint;
@@ -117,8 +116,8 @@ function ScenarioChart({ data, height }: { data: FnChartPoint[]; height: number 
                 <div className="mb-1 font-medium text-ink">{p.label}</div>
                 <Row k="Store orders on rulebook days" v={num(p.received)} />
                 <Row k="Store orders as placed" v={num(p.asPlaced ?? null)} />
-                <Row k="Heads needed, on rulebook days" v={hc(p.neededRulebook)} />
-                <Row k="Heads needed, as placed" v={hc(p.neededAsIs)} />
+                <Row k="Staff needed, on rulebook days" v={hc(p.neededRulebook)} />
+                <Row k="Staff needed, as placed" v={hc(p.neededAsIs)} />
               </div>
             );
           }} />
@@ -157,7 +156,7 @@ function FunctionTable({ data, heads, received, overlay, periodLabel }: ChartPro
   type R = { k: string; f: (d: FnChartPoint) => number | null | undefined; fmt?: (v: number | null) => string; total?: boolean };
   const rows: R[] = (scen
     ? ([{ k: "Store orders on rulebook days", f: (d) => d.received, total: true }, { k: "Store orders as placed", f: (d) => d.asPlaced, total: true },
-      { k: "Heads needed, on rulebook days", f: (d) => d.neededRulebook, fmt: hc }, { k: "Heads needed, as placed", f: (d) => d.neededAsIs, fmt: hc }] as R[])
+      { k: "Staff needed, on rulebook days", f: (d) => d.neededRulebook, fmt: hc }, { k: "Staff needed, as placed", f: (d) => d.neededAsIs, fmt: hc }] as R[])
     : [{ k: "Projected", f: (d) => d.projected, total: true }, { k: received, f: (d) => d.received, total: true }, { k: "Processed", f: (d) => d.processed, total: true },
       { k: "Issues", f: (d) => d.issues, total: true }, { k: `${heads}, actual`, f: (d) => d.actualHeads, fmt: hc }, { k: `${heads}, needed (actual volume)`, f: (d) => d.idealHeads, fmt: hc },
       { k: `${heads}, plan (projection)`, f: (d) => d.planHeads, fmt: hc },

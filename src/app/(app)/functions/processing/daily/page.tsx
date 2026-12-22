@@ -8,7 +8,7 @@ import { entitledUser } from "@/server/auth/grants";
 import { NoAccess } from "@/components/ui";
 import { listCycles, resolveCycle } from "@/server/aop/model";
 import { canPlanSite, dailyView, deployDays } from "@/server/wcm/daily";
-import { proposeSplit, type OpsSite } from "@/server/wcm/ops";
+import { proposeSplit, type OpsSite, roleCover } from "@/server/wcm/ops";
 import { cn } from "@/lib/cn";
 
 export const metadata = { title: "Cost Control · Daily planner" };
@@ -27,7 +27,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   const u = await entitledUser("cost_control");
   if (!u) return <NoAccess what="Cost Control" />;
   const [cycles, cycle, days] = await Promise.all([listCycles(), resolveCycle(sp.cycle), deployDays()]);
-  const header = <AopHeader analysis active="processing" cycleId={cycle?.id ?? null} cycles={cycles} title="Daily planner"
+  const header = <AopHeader analysis keep={sp} active="processing" cycleId={cycle?.id ?? null} cycles={cycles} title="Daily planner"
     subtitle="Present labour → confirmed deployment → stage output vs capacity. Site × day × home function × shift (Day / Night from attendance); day-equivalents (half day = 0.5)."
     actions={<Link href="/functions/processing" className="text-[12.5px] text-ink-3 hover:text-ink">← Monthly processing</Link>} />;
   if (!days.length) return <div className="animate-fade-in">{header}<div className="card"><EmptyState title="No attendance yet" body="Daily manpower arrives from the attendance app each morning (from 29 Oct 2026)." /></div></div>;
@@ -36,6 +36,10 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   const href = (o: Partial<SP>) => `/functions/processing/daily?${new URLSearchParams(Object.entries({ site, day, ...o }).filter(([, v]) => v) as [string, string][])}`;
   const [v, canEdit] = await Promise.all([dailyView(day, site), canPlanSite(u, site)]);
 
+  const cover = [...new Set(v.pools.map((p) => p.homeFn))].map((fn) => {
+    const ps = v.pools.filter((p) => p.homeFn === fn), available = ps.reduce((a, p) => a + p.available, 0), c = roleCover(fn, ps.flatMap((p) => p.roles));
+    return { fn, available, ...c, noRole: Math.max(available - c.present, 0) }; // present in attendance with no role row
+  });
   const options = v.stages.map((s) => ({ target: s.target, label: `${s.stream} · ${s.stage}`, homeFn: s.homeFn }));
   const short = v.stages.filter((s) => s.required != null && s.required - s.de > 0.25).sort((a, b) => (b.required! - b.de) - (a.required! - a.de));
   const spare = v.pools.map((p) => {
@@ -60,7 +64,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
       </div>
 
       <div className="space-y-3">
-        <Section open title="Deployment by home function" sub="Auto from attendance roles each morning (role → its stage; several channels → by workload; Unclassified grades → remaining workload gap; DEO / security / housekeeping left unassigned). A lead's save overrides the pool and is kept.">
+        <Section open title="Deployment by home function" sub="Auto from attendance roles each morning (role → its stage; several channels → by workload; Unclassified grades → remaining workload gap; DEO / security / housekeeping and roles with no stage left unassigned). A lead's save overrides the pool and is kept.">
           <div className="grid gap-3 xl:grid-cols-2">{v.pools.map((p) => {
             // workload is per day: each shift pool proposes its share of the day's need, by present DE (Day + Night never double-cover it)
             const fnTotal = v.pools.filter((x) => x.homeFn === p.homeFn).reduce((a, x) => a + x.available, 0);
@@ -70,6 +74,18 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
               proposal={proposeSplit(p.available, own)} canEdit={canEdit} source={p.source} roles={p.roles}
               updated={p.updatedAt ? `${p.updatedAt.slice(0, 16)} by ${p.updatedBy ?? (p.source === "auto" ? "attendance auto-split" : "—")}` : null} />;
           })}</div>
+        </Section>
+
+        <Section title="Attendance roles recorded" sub={`${site} · ${day} · departments after transfers`}>
+          <div className="overflow-x-auto"><table className="table-base min-w-[860px]">
+            <thead><tr><th>Department</th><th className="text-right">Present</th><th className="text-right">Role recorded</th><th className="text-right">Unclassified</th><th className="text-right">Support</th><th className="text-right">Role with no stage</th><th className="text-right">Coverage</th><th>No attendance under</th></tr></thead>
+            <tbody>{cover.map((c) => <tr key={c.fn}>
+              <td className="font-medium">{c.fn}</td><td className="text-right tabular">{n2(c.available)}</td><td className="text-right tabular">{n2(c.observed)}</td><td className="text-right tabular">{n2(c.unclassified + c.noRole)}</td>
+              <td className="text-right tabular">{n2(c.support)}</td><td className="text-right tabular" title={c.unmappedRoles.join(", ") || undefined}>{n2(c.unmapped)}{c.unmappedRoles.length > 0 && <div className="text-[11px] text-ink-4">{c.unmappedRoles.join(", ")}</div>}</td>
+              <td className="text-right tabular">{c.available - c.support > 0 ? pc(c.observed / (c.available - c.support)) : "—"}</td>
+              <td className="text-[12px] text-ink-3">{c.missing.join(", ") || "—"}</td></tr>)}</tbody>
+          </table></div>
+          <p className="mt-2 text-[12px] text-ink-4">Day-equivalents. “Role recorded” is attendance under a process name. “Unclassified” people carry an HR grade and are placed on stages by workload, so their split is an allocation. Coverage leaves support staff out. The last column lists planned processes with nobody recorded, which can be a labelling gap as well as an empty station.</p>
         </Section>
 
         <Section open title="Stage output vs capacity" sub="capacity = confirmed DE × IPP · utilisation = output ÷ capacity · unused capacity is not idle time · no feed = unavailable, never 0"

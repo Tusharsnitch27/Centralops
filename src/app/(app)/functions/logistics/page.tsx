@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { EmptyState } from "@/components/ui";
-import { AopHeader } from "@/components/aop/AopNav";
+import { AopHeader, carry, pickedMonth } from "@/components/aop/AopNav";
 import { Section } from "@/components/aop/processing/bits";
 import { entitledUser } from "@/server/auth/grants";
 import { NoAccess } from "@/components/ui";
@@ -12,7 +12,7 @@ import { OneBoxTrend } from "@/components/aop/OneBoxTrend";
 import { cn } from "@/lib/cn";
 
 export const metadata = { title: "Cost Control · Logistics" };
-type SP = { cycle?: string; site?: string; cat?: string; month?: string };
+type SP = { cycle?: string; site?: string; cat?: string; month?: string; from?: string; to?: string; mode?: string };
 const n0 = (v: number | null | undefined) => (v == null ? "—" : new Intl.NumberFormat("en-IN").format(Math.round(v)));
 const r2 = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : `₹${v.toFixed(2)}`);
 const pc = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFixed(1)}%`);
@@ -29,14 +29,14 @@ export default async function LogisticsPage({ searchParams }: { searchParams: Pr
   const u = await entitledUser("cost_control");
   if (!u) return <NoAccess what="Cost Control" />;
   const [cycles, cycle, all, cats] = await Promise.all([listCycles(), resolveCycle(sp.cycle), lgMonths(), b2bCategories()]);
-  const header = <AopHeader analysis active="logistics" cycleId={cycle?.id ?? null} cycles={cycles} title="Logistics" subtitle="B2C courier cost includes all pre-tax forward and return charges divided by forward AWBs, before credits." />;
+  const header = <AopHeader analysis keep={sp} active="logistics" cycleId={cycle?.id ?? null} cycles={cycles} title="Logistics" subtitle="B2C courier cost includes all pre-tax forward and return charges divided by forward AWBs, before credits." />;
   if (!all.length) return <div className="animate-fade-in">{header}<div className="card"><EmptyState title="No logistics files loaded" body="Upload them on AOP › Data." /></div></div>;
   const site: LgSite = sp.site === "South" || sp.site === "North" ? sp.site : "Both";
   // dispatch categories: several can be picked (comma list); none = all
   const picked = [sp.cat ?? ""].flat().join(",").split(",").filter((x) => cats.includes(x)), cat = picked.length ? picked : null;
   const toggle = (x: string) => { const n = picked.includes(x) ? picked.filter((y) => y !== x) : [...picked, x]; return n.length ? n.join(",") : undefined; };
   const months = sp.month && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(sp.month) ? [sp.month] : all;
-  const href = (o: Partial<SP>) => `/functions/logistics?${new URLSearchParams(Object.entries({ cycle: sp.cycle, site, cat: cat?.join(","), month: sp.month, ...o }).filter(([, v]) => v) as [string, string][])}`;
+  const href = (o: Partial<SP>) => `/functions/logistics?${new URLSearchParams(Object.entries({ ...carry(sp), site, cat: cat?.join(","), month: sp.month, ...o }).filter(([, v]) => v) as [string, string][])}`;
 
   const rvp = await q<{ month: string; partner: string; flow: string; lrs: number | null; boxes: number | null; qty: number | null; amount: number | null; adhoc: number | null; kg: number | null }>(
     `select month::text as month, partner, flow, lrs::float8 as lrs, boxes::float8 as boxes, qty::float8 as qty, amount::float8 as amount, adhoc::float8 as adhoc, kg::float8 as kg

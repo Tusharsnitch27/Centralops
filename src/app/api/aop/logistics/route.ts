@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { canManage, getUser } from "@/server/auth";
-import { loadLogistics } from "@/server/aop/lgImport";
+import { checkLogistics, loadLogistics, type Control } from "@/server/aop/lgImport";
 
-// Logistics working-file upload: POST multipart (kind, file) → replaces included months. Admins / PMs only.
+// Logistics working-file upload: POST multipart (kind, file) with check=1 → what the file would replace, nothing kept; without it → replaces the included months. seen = the stored figures that check showed. Admins / PMs only.
 const deny = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 
 export async function POST(req: Request) {
@@ -17,11 +17,15 @@ export async function POST(req: Request) {
   if (kind === "b2ccat" ? !/\.csv$/i.test(file.name) : !/\.xlsx$/i.test(file.name)) return deny(kind === "b2ccat" ? "Upload the .csv that scripts/courier-category.mjs wrote" : "Upload the .xlsx working file");
   if (file.size > 25 * 1024 * 1024) return deny("File is larger than 25 MB");
   try {
-    const r = await loadLogistics(u.id, kind, file.name, await file.arrayBuffer());
+    const buf = await file.arrayBuffer();
+    if (form?.get("check")) return NextResponse.json(await checkLogistics(u.id, kind, file.name, buf));
+    const seen = form?.get("seen");
+    if (typeof seen !== "string") return deny("Check the file before replacing its months");
+    const r = await loadLogistics(u.id, kind, file.name, buf, JSON.parse(seen) as Control[]);
     revalidatePath("/aop", "layout");
     revalidatePath("/functions", "layout");
     return NextResponse.json(r);
   } catch (e) {
-    return deny(`Couldn't load that file: ${e instanceof Error ? e.message : "unknown error"}`);
+    return deny(`Nothing was loaded. ${e instanceof Error ? e.message : "unknown error"}`);
   }
 }

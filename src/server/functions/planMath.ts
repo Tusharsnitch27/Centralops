@@ -33,6 +33,9 @@ export function poolExcess(members: { heads: number | null; needed: number | nul
   return own.map((x) => (x == null ? null : raw ? (pooled * x) / raw : 0));
 }
 
+/** The same pool rule the other way round: heads the site-day was short of its actual workload, shared to the members that were short. */
+export const poolShortfall = (members: { heads: number | null; needed: number | null }[]) => poolExcess(members.map((m) => ({ heads: m.needed, needed: m.heads })));
+
 import { perTxn, sumAll, sumKnown } from "./overviewMath.ts";
 import type { DodCell } from "./dayOnDay";
 
@@ -50,6 +53,22 @@ export function simpleRow(cells: DodCell[]) {
     planHeads: avg("planHeads"), neededHeads: avg("neededHeads"), actualHeads: avg("heads"),
     excessHeads: avg("excessHeads"), idleCost: sum("idleCost"),
   };
+}
+
+/**
+ * Why team cost − workload cost is not the extra staffing cost: extra days and short days offset each other in the difference, and a channel can lend
+ * staff to (+) or borrow from (−) the channel it shares a department with. days = that day's cells of the functions in view. Every figure uses the same
+ * days: attendance, a rate and actual workload known for each function (and, for Both, each site). Other paid days are returned apart, never mixed in.
+ * net = team − work = extra − short + shared.
+ */
+export function bridge(days: DodCell[][]) {
+  const on = days.map((cells) => cells.length > 0 && cells.every((c) => c.cost != null && c.neededCost != null && c.idleCost != null && c.shortCost != null));
+  const ok = days.filter((_, i) => on[i]).flat(), off = days.filter((cells, i) => !on[i] && cells.some((c) => c.cost != null));
+  const sum = (key: "cost" | "neededCost" | "idleCost" | "shortCost") => sumAll(ok.map((c) => c[key]));
+  const team = sum("cost"), work = sum("neededCost"), extra = sum("idleCost"), short = sum("shortCost");
+  const net = team == null ? null : team - work!;
+  return { on, days: on.filter(Boolean).length, of: days.length, team, work, extra, short, net, shared: net == null ? null : net - extra! + short!,
+    unmatchedDays: off.length, unmatchedCost: sumKnown(off.flat().map((c) => c.cost)).sum };
 }
 
 export function rowTotals(rows: ReturnType<typeof simpleRow>[]) {

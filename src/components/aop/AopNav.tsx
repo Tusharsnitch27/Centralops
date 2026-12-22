@@ -24,6 +24,13 @@ const UTIL: { key: AopTab; label: string; path: string }[] = [
   { key: "data", label: "Data", path: "/aop/data" },
 ];
 
+type Kept = { cycle?: string; site?: string; wh?: string; from?: string; to?: string; mode?: string; month?: string };
+/** The site and dates a Cost Control tab hands to the next one, so a selection survives moving between tabs. */
+export const carry = (sp: Kept) => Object.fromEntries(Object.entries({ cycle: sp.cycle, site: sp.wh ?? sp.site, from: sp.from, to: sp.to, mode: sp.mode, month: sp.month })
+  .filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1]));
+/** Month a monthly tab opens on: the picked one, else the month the chosen dates end in. */
+export const pickedMonth = (sp: Kept) => sp.month ?? (/^\d{4}-\d{2}-\d{2}$/.test(sp.to ?? "") ? `${sp.to!.slice(0, 7)}-01` : undefined);
+
 export function CostControlNav({ active = "overview", qs = "" }: { active?: AopTab; qs?: string }) {
   return <nav aria-label="Cost Control" className="seg mb-5 flex-wrap">
     {COST_TABS.map(([key, label, href]) => (
@@ -32,9 +39,9 @@ export function CostControlNav({ active = "overview", qs = "" }: { active?: AopT
   </nav>;
 }
 
-export async function AopHeader({ analysis, active, cycleId, cycles, title, subtitle, eyebrow, actions, counts }: {
+export async function AopHeader({ analysis, active, cycleId, cycles, title, subtitle, eyebrow, actions, counts, keep }: {
   analysis?: boolean; active: AopTab; cycleId: string | null; cycles: CycleLite[]; title: ReactNode; subtitle?: ReactNode; eyebrow?: ReactNode; actions?: ReactNode;
-  counts?: Partial<Record<AopTab, number>>;
+  counts?: Partial<Record<AopTab, number>>; keep?: Kept;
 }) {
   const qs = cycleId && cycles.length > 1 ? `?cycle=${cycleId}` : "";
   return (
@@ -46,8 +53,8 @@ export async function AopHeader({ analysis, active, cycleId, cycles, title, subt
         className="mb-4"
         actions={<>{cycles.length > 1 && <CycleSwitcher cycles={cycles} current={cycleId} />}{actions}</>}
       />
-      {analysis ? <CostControlNav active={active} qs={qs} /> : <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <nav aria-label="AOP sections" className="flex flex-1 flex-wrap items-center gap-2">
+      {analysis ? <CostControlNav active={active} qs={keep ? `?${new URLSearchParams(carry(keep))}` : qs} /> : <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <nav aria-label="AOP sections" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {GROUPS.map((g) => (
             <div key={g.label} className="seg">
               <span className="seg-label">{g.label}</span>
