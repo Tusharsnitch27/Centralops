@@ -33,7 +33,7 @@ export interface FreightCost { fwd: number | null; rto: number | null; ret: numb
 /** from = the billed month whose rates stand in */
 export interface FreightMonth extends FreightCost { month: string; from: string | null }
 /** ret = what return charges are called, null when the function has none; rto = RTO is billed apart. period = the billed months in the dates picked, added up (inRange false: none is billed, so the last bill); prior = as many months just before; unbilled = picked months without a bill. */
-export interface Freight { unit: "item" | "AWB"; ret: string | null; rto: boolean; months: FreightMonth[]; period: (FreightCost & { months: string[] }) | null; prior: (FreightCost & { months: string[] }) | null; inRange: boolean; unbilled: string[]; notes: string[] }
+export interface Freight { unit: "item" | "AWB"; ret: string | null; rto: boolean; months: FreightMonth[]; period: (FreightCost & { months: string[] }) | null; prior: (FreightCost & { months: string[] }) | null; inRange: boolean; unbilled: string[]; /** shown on the card */ own?: string; notes: string[] }
 /** One ad-hoc task: ₹ = man-days × the month's salary ÷ 23; covers = its share of that site-month's gap left after volume and plan
  *  (output per head + ad-hoc), % — null when the month has no gap to set it against. */
 export interface AdhocRow { month: string; site: string; task: string; dates: string | null; manDays: number; rupees: number | null; covers: number | null; note: string | null }

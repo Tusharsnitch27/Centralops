@@ -123,6 +123,15 @@ await db.exec(`insert into lg_b2b_lr (source, cell, month, partner, lr, boxes, q
   ('t', '3', '2028-01-01', 'Movemate', 'T3', 5, 50, 'South', 'Shop A', 70, 'Fresh', 'Retail B2B', 'Billed'), ('t', '4', '2028-01-01', 'Mudita', 'T4', 1, 5, 'North', 'Shop A', null, 'Fresh', 'Retail B2B', 'Allocation pending')`);
 await db.exec("insert into lg_order (awb, source, orders, order_ref, qty) values ('T2', 'spine', 1, 'O2', 120), ('T3', 'spine', 1, 'O3', 50), ('T4', 'eshipz', 1, 'O4', null)");
 assert.deepEqual((await db.query("select trim(lr) as lr, share::float8 as share, items::float8 as items from lg_b2b where month = '2028-01-01' order by cell")).rows.map(Object.values), [["T1", 300, 10], ["t2", 600, 120], ["T3", 70, 50], ["T4", null, 5]]);
+// own vehicle: the month's running cost is split by boxes, whichever LR carries it; a billed month without own vehicle LRs takes South's self-delivery orders, unpriced until a cost is entered
+await db.exec(`insert into lg_b2b_lr (source, cell, month, partner, lr, boxes, qty, site, store, freight, type, category) values
+  ('v', '1', '2028-02-01', 'Self Vehicle', 'V1', 1, 10, 'South', 'Shop A', 400, 'Fresh', 'Own vehicle (BLR)'), ('v', '2', '2028-02-01', 'Self Vehicle', 'V2', 3, 50, 'South', 'Shop B', null, 'RPL', 'Own vehicle (BLR)'),
+  ('v', '3', '2028-03-01', 'Mudita', 'V3', 1, 5, 'South', 'Shop A', 60, 'Fresh', 'Retail B2B')`);
+await db.exec(`insert into lg_order (awb, source, orders, order_ref, order_type, site, qty, boxes, courier, shipped_on, store) values ('V4', 'spine', 1, 'O4', 'FRESH', 'South', 70, 2, 'SELF_DELIVERY', '2028-03-09', 'Shop A'),
+  ('V5', 'spine', 1, 'O5', 'FRESH', 'North', 70, 2, 'SELF_DELIVERY', '2028-03-09', 'Shop A'), ('V6', 'spine', 1, 'O6', 'FRESH', 'South', 70, 2, 'SELF_DELIVERY', '2028-02-09', 'Shop A')`);
+assert.deepEqual((await db.query("select lr, share::float8 as share, items::float8 as items, purpose from lg_b2b where month in ('2028-02-01', '2028-03-01') order by lr")).rows.map(Object.values),
+  [["V1", 100, 10, "Retail fresh allocation"], ["V2", 300, 50, "Retail replenishment"], ["V3", 60, 5, "Retail fresh allocation"], ["V4", null, 70, "Retail fresh allocation"]]);
+await db.exec("delete from lg_b2b_lr where source = 'v'; delete from lg_order where awb in ('V4', 'V5', 'V6')");
 // bill checks go out as a workbook and come back with explanations; a blank or unknown row changes nothing, and no bill is touched
 const checks = {}, sq = async (...x) => (await db.query(...x)).rows, none = async () => [];
 new Function("require", "exports", ts.transpile(fs.readFileSync("src/server/aop/lgChecks.ts", "utf8"), { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }))((name) => ({ ...modules, "../db": { q: sq, tx }, "../memo": { memo: (f) => f }, "../snowflake": { sfQuery: none },

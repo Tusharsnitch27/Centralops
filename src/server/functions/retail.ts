@@ -13,7 +13,8 @@ const sitesOf = (site: FnSite) => (site === "Both" ? ["South", "North"] : [site]
 /** Store orders sent by a carrier with a billed charge: the LRs whose ₹ per item can be compared between sites (openings, own vehicle and unpriced LRs can't). */
 export const RETAIL_LR = "b.purpose in ('Retail fresh allocation', 'Retail replenishment') and b.mode <> 'Own vehicle' and b.share > 0 and b.items > 0";
 /** Those LRs with the store's zone, as `x`. */
-export const RETAIL_LANES = `(select b.month, b.site, b.items as qty, b.share as freight, z.zone from lg_b2b b left join lg_zone z on z.key = b.store_key where b.month = any($1::date[]) and ${RETAIL_LR}) x`;
+/** lg_zone is read once: joined as a view, Postgres can work it out again for every LR (minutes instead of milliseconds). */
+export const RETAIL_LANES = `(with z as materialized (select key, zone from lg_zone) select b.month, b.site, b.items as qty, b.share as freight, z.zone from lg_b2b b left join z on z.key = b.store_key where b.month = any($1::date[]) and ${RETAIL_LR}) x`;
 
 /**
  * Cross-zone freight (North site → SOUTH-zone store, South site → NORTH-zone store), per (month, site, zone) lane from the LR file:

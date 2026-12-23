@@ -1,9 +1,9 @@
 import "server-only";
 import { lrGroups, b2cRows, rvpRows } from "../aop/lgAnalysis";
-import { billedIn, lrSum, lrUsable, per } from "../aop/lgMath";
+import { billedIn, lrSum, lrUsable, ownMissing, per } from "../aop/lgMath";
 import { q } from "../db";
 import { memo } from "../memo";
-import { addMonths, fmtMonth } from "@/lib/dates";
+import { addMonths, fmtMonth, fmtMonths } from "@/lib/dates";
 import type { FnKey, FnSite, Freight, FreightCost, FreightMonth } from "./types";
 
 const RETAIL = ["Retail fresh allocation", "Retail replenishment"];
@@ -20,15 +20,16 @@ const total = (m: Pick<FreightCost, "fwd" | "rto" | "ret">) => (m.fwd == null ? 
  */
 export const freightCost = memo(async (fn: FnKey, site: FnSite, months: string[]): Promise<Freight | null> => {
   const notes: string[] = [];
-  let unit: Freight["unit"] = "item", ret: string | null = "Store returns", rto = false, billed: string[], calc: (ms: string[]) => Omit<FreightCost, "total">;
+  let unit: Freight["unit"] = "item", ret: string | null = "Store returns", rto = false, billed: string[], own: ((ms: string[]) => string) | undefined, calc: (ms: string[]) => Omit<FreightCost, "total">;
   if (fn === "b2b_retail") {
     const [lrs, rvp] = await Promise.all([lrGroups(), rvpRows()]);
-    const own = lrs.filter((r) => RETAIL.includes(r.purpose) && (site === "Both" || r.site === site)), returns = site === "Both" ? rvp.filter((r) => r.flow === "Store returns" && r.amount != null) : [];
-    billed = own.map((r) => r.month);
+    const mine = lrs.filter((r) => RETAIL.includes(r.purpose) && (site === "Both" || r.site === site)), returns = site === "Both" ? rvp.filter((r) => r.flow === "Store returns" && r.amount != null) : [];
+    billed = mine.map((r) => r.month);
     calc = (ms) => {
-      const t = lrSum(own.filter((r) => ms.includes(r.month))), items = sum(own.filter((r) => ms.includes(r.month)), (r) => r.ratedQty), back = returns.filter((r) => ms.includes(r.month)), cost = back.length ? sum(back, (r) => r.amount) : null;
+      const t = lrSum(mine.filter((r) => ms.includes(r.month))), items = sum(mine.filter((r) => ms.includes(r.month)), (r) => r.ratedQty), back = returns.filter((r) => ms.includes(r.month)), cost = back.length ? sum(back, (r) => r.amount) : null;
       return { fwd: lrUsable(t) ? t.rate : null, rto: null, ret: per(cost, items), billed: t.freight + (cost ?? 0), perRto: null, perReturn: per(cost, sum(back, (r) => r.qty)), retIn: uniq(back.map((r) => r.month)) };
     };
+    if (site !== "North") own = (ms) => { const gone = ownMissing(mine, ms); return gone.length ? `Own vehicle isn’t counted for ${fmtMonths(gone)}: its trips or running cost aren’t loaded.` : "Own vehicle is included at its running cost."; };
     if (site !== "Both") { ret = null; notes.push("Store return bills don’t name a warehouse. Choose Both to include them."); }
   } else if (fn === "b2c_shopify") {
     unit = "AWB"; ret = "Customer returns"; rto = true;
@@ -59,6 +60,6 @@ export const freightCost = memo(async (fn: FnKey, site: FnSite, months: string[]
     const late = months.filter((m) => m > last.month);
     if (late.length) notes.push(`${late.map((m) => fmtMonth(m)).join(", ")} not billed yet: lighter bars use ${fmtMonth(last.month)} rates.`);
   }
-  return { unit, ret, rto, period: over(pick.months), prior: over(pick.before), inRange: pick.inRange, unbilled: pick.unbilled, notes,
+  return { unit, ret, rto, period: over(pick.months), prior: over(pick.before), inRange: pick.inRange, unbilled: pick.unbilled, own: own && pick.months.length ? own(pick.months) : undefined, notes,
     months: !last ? [] : months.flatMap((m) => rows.find((r) => r.month === m) ?? (m > last.month ? [{ ...last, month: m, billed: null, from: last.month }] : [])) };
 });

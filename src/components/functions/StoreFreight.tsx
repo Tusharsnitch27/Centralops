@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { lrGroups, zoneLanes, type LgSite, type LrGroup } from "@/server/aop/lgAnalysis";
-import { billedIn, lrSum, lrUsable, per } from "@/server/aop/lgMath";
+import { billedIn, lrSum, lrUsable, ownMissing, per } from "@/server/aop/lgMath";
 import { dearerWh } from "@/server/functions/math";
 import { addMonths, fmtMonth, fmtMonths } from "@/lib/dates";
 import { inr, inrFull } from "@/lib/format";
@@ -27,7 +27,7 @@ export function CrossZone({ lanes, months, period }: { lanes: Awaited<ReturnType
   const route = [...Map.groupBy(routes, (x) => `${x.z}|${x.away}`)].map(([, xs]) => ({ ...xs[0]!, items: add(xs, (x) => x.items), paid: add(xs, (x) => x.paid), at: add(xs, (x) => x.at), extra: xs.some((x) => x.extra == null) ? null : add(xs, (x) => x.extra) })).sort((x, y) => x.z.localeCompare(y.z));
   const otherZ = lanes.filter((l) => !["NORTH", "SOUTH", "EAST", "WEST"].includes(l.zone));
   return (
-      <section className="card mb-3"><div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3"><div><h2 className="font-semibold">Cross-zone freight, {period}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">Store orders sent from the other warehouse, against the home warehouse’s rate to the same region. Both sites.</p></div>
+      <section className="card mb-3"><div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3"><div><h2 className="font-semibold">Cross-zone freight, {period}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">Store orders sent from the other warehouse, against the home warehouse’s rate to the same region. Both sites, carriers only.</p></div>
         <p className="whitespace-nowrap text-[12.5px] text-ink-3"><span title={inrFull(routeSum)} className="text-[18px] font-semibold tabular text-ink">{routeSum == null ? "Not known" : inr(routeSum)}</span> {routeSum == null ? "" : routeSum >= 0 ? "extra" : "less"}</p></div>
         <Table label="Cross-zone freight" min={860} left={[1]} head={["Store region", "Sent from", "Items", "Rate paid", "Rate from the other site", "Extra freight"]} rows={route.map((x) => [x.z, !x.away ? "Same rate from both sites" : x.home ? (x.items ? `${x.away}. Home is ${x.home}` : `${x.home} only`) : `${x.away}. ${x.base} costs less`,
           x.items ? n0(x.items) : "—", r2(per(x.paid, x.items)), r2(per(x.at, x.items)), x.extra == null ? "Not known" : x.extra ? inrFull(x.extra) : "—"])} />
@@ -44,10 +44,11 @@ export async function StoreFreight({ site, window }: { site: LgSite; window: str
   const inM = (ms: string[], p?: string) => rows.filter((r) => ms.includes(r.month) && (!p || purposeOf(r) === p)), cur = lrSum(inM(months));
   const shown = (a: ReturnType<typeof lrSum>) => (lrUsable(a) ? r2(a.rate) : "—");
   const line = (k: ReactNode, a: typeof cur, b: typeof cur) => [k, n0(a.lrs), a.items ? n0(a.items) : "—", <>{inrFull(a.freight)}{a !== cur && <Bar v={a.freight} max={cur.freight} />}</>, shown(a), shown(b), pc(a.one)];
+  const gone = ownMissing(rows, all);
   const purposes = [...new Set(inM(months).map((r) => purposeOf(r)!))].map((p) => ({ p, a: lrSum(inM(months, p)), b: lrSum(inM(before, p)) })).sort((x, y) => y.a.freight - x.a.freight);
   return <div id="freight" className="scroll-mt-28">
     <section aria-label="Freight per item, store orders" className="card mb-3 px-4 py-3"><h2 className="font-semibold">Freight per item, store orders</h2>
-      <p className="mb-2 mt-0.5 text-[12.5px] text-ink-3">Every billed month, {scope}. Fresh allocation and replenishment. Own vehicle isn’t included.</p>
+      <p className="mb-2 mt-0.5 text-[12.5px] text-ink-3">Every billed month, {scope}. Fresh allocation and replenishment.{site !== "North" && ` South includes own vehicle at its running cost${gone.length ? `, except ${fmtMonths(gone)}` : ""}.`}</p>
       <LineTrend unit="rs" lines={sites} picked={fmtMonth(months.at(-1)!)} data={all.map((m) => ({ label: fmtMonth(m), v: Object.fromEntries(sites.map((s) => [s, lrSum(rows.filter((r) => r.month === m && r.site === s && ORDERS.includes(r.purpose))).rate])), note: `${inrFull(add(inM([m]).filter((r) => ORDERS.includes(r.purpose)), (r) => r.freight))} billed` }))} /></section>
     <section className="card mb-3"><div className="px-4 py-3"><h2 className="font-semibold">Store freight by purpose, {now}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">{scope}. Only what went to retail stores.</p></div>
       <Table label="Store freight by purpose" min={760} head={["Purpose", "LRs", "Items", "Billed", "Per item", was, "One-box LRs"]} rows={purposes.map((x) => line(x.p, x.a, x.b))} total={line("Total", cur, lrSum(inM(before)))} /></section>

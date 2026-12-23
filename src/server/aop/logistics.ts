@@ -139,25 +139,26 @@ const LG_SHIP_SQL = `SELECT TO_VARCHAR(DATE_TRUNC('month', PICKUP_DATE), 'YYYY-M
   COUNT(DISTINCT AWB_NUMBER) AS awbs, SUM(TRY_TO_NUMBER(QUANTITY_IN_BOX::string)) AS qty
 FROM ${CP1_TABLE} WHERE PICKUP_DATE >= TO_DATE(?) AND COURIER_PARTNER IS NOT NULL AND COURIER_PARTNER NOT ILIKE '%HLD%' GROUP BY 1, 2, 3, 4`;
 /** One row per tracking number: the spine's store orders, then eShipz for LRs the spine doesn't have (its item counts repeat per SKU, so only its reference and boxes are kept). */
-const LG_ORDER_SQL = `WITH o AS (SELECT UPPER(TRIM(TRACKING_NUMBER)) AS awb, ORDER_NAME, ORDER_TYPE, ORDER_DATE, QUANTITY, PACKAGE_COUNT, IFF(WAREHOUSE_NAME = 'SAPL-NORTH-TAURU', 'North', 'South') AS site
+const LG_ORDER_SQL = `WITH o AS (SELECT UPPER(TRIM(TRACKING_NUMBER)) AS awb, ORDER_NAME, ORDER_TYPE, ORDER_DATE, QUANTITY, PACKAGE_COUNT, COURIER_PARTNER, STORE, COALESCE(TRACKING_PICK_DATE, LOGISTICS_CREATED_TIMESTAMP, UC_DISPATCHED_TIMESTAMP) AS shipped, IFF(WAREHOUSE_NAME = 'SAPL-NORTH-TAURU', 'North', 'South') AS site
     FROM snitch_db.maplemonk.retail_journey_spine WHERE TRACKING_NUMBER IS NOT NULL AND ORDER_NAME IS NOT NULL
     QUALIFY ROW_NUMBER() OVER (PARTITION BY ORDER_NAME, awb ORDER BY LAST_UPDATED DESC NULLS LAST) = 1),
   s AS (SELECT awb, 'spine' AS source, COUNT(*) AS orders, MIN(ORDER_NAME) AS order_ref, IFF(COUNT(DISTINCT ORDER_TYPE) > 1, 'Several types', MIN(ORDER_TYPE)) AS order_type, MIN(site) AS site,
-      IFF(COUNT(QUANTITY) = COUNT(*), SUM(QUANTITY), NULL) AS qty, SUM(PACKAGE_COUNT) AS boxes, TO_VARCHAR(MIN(ORDER_DATE), 'YYYY-MM-DD') AS ordered_on FROM o GROUP BY awb),
+      IFF(COUNT(QUANTITY) = COUNT(*), SUM(QUANTITY), NULL) AS qty, SUM(PACKAGE_COUNT) AS boxes, TO_VARCHAR(MIN(ORDER_DATE), 'YYYY-MM-DD') AS ordered_on,
+      MIN(COURIER_PARTNER) AS courier, TO_VARCHAR(MIN(shipped)::date, 'YYYY-MM-DD') AS shipped_on, MIN(STORE) AS store FROM o GROUP BY awb),
   e AS (SELECT UPPER(TRIM(TRACKING_NUMBER)) AS awb, 'eshipz' AS source, GREATEST(1, COUNT(DISTINCT ORDER_NO)) AS orders, COALESCE(MIN(ORDER_NO), MIN(COMBINED_ORDER_ID), MIN(UNIQUE_ORDER_ID))::string AS order_ref, NULL AS order_type, NULL AS site,
-      NULL AS qty, MAX(PACKAGE_COUNT) AS boxes, TO_VARCHAR(MIN(LOGISTICS_CREATED_TIMESTAMP)::date, 'YYYY-MM-DD') AS ordered_on
+      NULL AS qty, MAX(PACKAGE_COUNT) AS boxes, TO_VARCHAR(MIN(LOGISTICS_CREATED_TIMESTAMP)::date, 'YYYY-MM-DD') AS ordered_on, NULL AS courier, NULL AS shipped_on, NULL AS store
     FROM snitch_db.maplemonk.final_eship_tracking WHERE TRACKING_NUMBER IS NOT NULL AND LOGISTICS_CREATED_TIMESTAMP >= '2026-03-01' GROUP BY 1)
 SELECT * FROM s UNION ALL SELECT * FROM e WHERE awb NOT IN (SELECT awb FROM s)`;
 
 /** Orders behind the carrier bills, from Snowflake (read-only): lg_order for B2B LRs, lg_ship for B2C AWBs. The bills themselves are never changed. */
 export async function pullLgOrders(from = "2026-04-01") {
-  type Order = { awb: string; source: string; orders: number; order_ref: string | null; order_type: string | null; site: string | null; qty: number | null; boxes: number | null; ordered_on: string | null };
+  type Order = { awb: string; source: string; orders: number; order_ref: string | null; order_type: string | null; site: string | null; qty: number | null; boxes: number | null; ordered_on: string | null; courier: string | null; shipped_on: string | null; store: string | null };
   const [orders, ships] = await Promise.all([sfQuery<Order>(LG_ORDER_SQL), sfQuery<{ month: string; courier: string; type: string; site: string; awbs: number; qty: number | null }>(LG_SHIP_SQL, [from])]);
   await tx(async (t) => {
-    for (let i = 0; i < orders.length; i += 5000) await t.q(`insert into lg_order (awb, source, orders, order_ref, order_type, site, qty, boxes, ordered_on)
-        select awb, source, orders, order_ref, order_type, site, qty, boxes, ordered_on from jsonb_populate_recordset(null::lg_order, $1::jsonb)
+    for (let i = 0; i < orders.length; i += 5000) await t.q(`insert into lg_order (awb, source, orders, order_ref, order_type, site, qty, boxes, ordered_on, courier, shipped_on, store)
+        select awb, source, orders, order_ref, order_type, site, qty, boxes, ordered_on, courier, shipped_on, store from jsonb_populate_recordset(null::lg_order, $1::jsonb)
         on conflict (awb) do update set source = excluded.source, orders = excluded.orders, order_ref = excluded.order_ref, order_type = excluded.order_type, site = excluded.site, qty = excluded.qty,
-          boxes = excluded.boxes, ordered_on = excluded.ordered_on, fetched_at = now()`, [JSON.stringify(orders.slice(i, i + 5000))]);
+          boxes = excluded.boxes, ordered_on = excluded.ordered_on, courier = excluded.courier, shipped_on = excluded.shipped_on, store = excluded.store, fetched_at = now()`, [JSON.stringify(orders.slice(i, i + 5000))]);
     if (ships.length) { // an empty read never clears what is stored
       await t.q(`delete from lg_ship where month >= $1::date`, [from]);
       await t.q(`insert into lg_ship (month, courier, type, site, awbs, qty) select month, courier, type, site, awbs, qty from jsonb_populate_recordset(null::lg_ship, $1::jsonb)`, [JSON.stringify(ships)]);

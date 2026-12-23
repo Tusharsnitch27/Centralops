@@ -147,7 +147,7 @@ async function b2bView({ month, months, before, now, was: prior, all, sp, mon }:
     body: <>
       <FreightTiles month={now} prior={prior} billed={cur.lrs ? cur.freight : null} was={was?.freight ?? null} billedFoot={`${n0(cur.lrs)} LRs. ${scope}`} rate={rate.rate} rateWas={rateWas.rate} rateLabel={rateName}
         rateFoot={picks.purpose!.length ? "Billed freight ÷ items" : "Fresh allocation and replenishment freight ÷ items"} />
-      <Trend title={rateName} sub={`Every loaded month. ${scope}. Own vehicle isn’t included. The dashed line marks ${mon(month)}.`}>
+      <Trend title={rateName} sub={`Every loaded month. ${scope}. Own vehicle is included at its running cost, where that is entered in AOP. The dashed line marks ${mon(month)}.`}>
         <LineTrend unit="rs" lines={lines} picked={mon(month)} data={all.map((m) => ({ label: mon(m), v: Object.fromEntries(lines.map((s) => [s, lead([m], rows.filter((r) => r.site === s)).rate])), note: `${inrFull(calc(inM([m])).freight)} billed in total` }))} /></Trend>
       <section className="card mb-3"><div className="px-4 py-3"><h2 className="font-semibold">By purpose, {now}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">{scope}. When one charge covers a truck carrying several LRs, it is split across them by boxes.</p></div>
         <Table label="By purpose" min={760} head={head("Purpose")} rows={group((r) => val(r, "purpose")).map((x) => line(x.k, x.a, x.b))} total={line("Total", cur, was)} /></section>

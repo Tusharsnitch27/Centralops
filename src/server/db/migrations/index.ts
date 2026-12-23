@@ -69,6 +69,7 @@ import { sql as opsAttendance } from "./107_ops_attendance";
 import { sql as lgOrders } from "./108_lg_orders";
 import { sql as lgChecks } from "./109_lg_checks";
 import { sql as storeOrderDays } from "./110_store_order_days";
+import { sql as ownVehicle } from "./111_own_vehicle";
 import { sql as fnOrderType } from "./100_fn_order_type";
 import { sql as ippUnits } from "./081_ipp_units";
 import { sql as logistics } from "./082_logistics";
@@ -149,4 +150,5 @@ export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   { version: 108, name: "lg_orders", sql: lgOrders },
   { version: 109, name: "lg_checks", sql: lgChecks },
   { version: 110, name: "store_order_days", sql: storeOrderDays },
+  { version: 111, name: "own_vehicle", sql: ownVehicle },
 ];

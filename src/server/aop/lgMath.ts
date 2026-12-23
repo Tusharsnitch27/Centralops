@@ -53,6 +53,10 @@ export const lrSum = (rs: Lr[]) => ({ lrs: sum(rs, (r) => r.lrs), freight: sum(r
 /** A rate is shown only when nearly every carrier LR has a price and a quantity. */
 export const lrUsable = (a: ReturnType<typeof lrSum>) => a.rated > 0 && a.rated >= 0.95 * (a.lrs - a.own);
 
+/** Months whose own vehicle items aren't in the rate: no trips loaded, or no running cost entered. Only South runs one. */
+export const ownMissing = (rs: { month: string; site: string; mode: string; ownLrs: number }[], months: string[]) =>
+  months.filter((m) => { const x = rs.filter((r) => r.month === m && r.site === "South" && r.mode === "Own vehicle"); return !x.length || x.some((r) => r.ownLrs > 0); });
+
 /** Bills come by month: the billed months inside the dates picked, else the last bill before they end (inRange false), and the same number of months just before, when all are billed. */
 export function billedIn(window: string[], billed: string[], shift: (m: string, n: number) => string) {
   const all = [...billed].sort(), hit = all.filter((m) => window.includes(m)), end = window.at(-1) ?? "", last = all.filter((m) => m <= end).at(-1) ?? all.at(-1);
