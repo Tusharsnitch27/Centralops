@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { one, q, tx } from "../db";
 import { canManage, requireUser, type Role } from "../auth";
 import { hashPassword, verifyPassword, validPassword, PASSWORD_RULE } from "../auth/passwords";
+import { releaseNewcomer } from "@/server/auth/ailabs";
 import { logActivity } from "../core/activity";
 import { fail, ok, type ActionResult } from "../core/result";
 import { savePreferences, type Preferences } from "./prefs";
@@ -63,6 +64,7 @@ export async function createUser(input: UserInput): Promise<ActionResult<{ id: s
     const role = ROLES.includes(input.role as Role) ? input.role : "owner";
     if (role === "admin" && me.role !== "admin") throw new Error("Only an admin can create another admin");
     const joined = /^\d{4}-\d{2}-\d{2}$/.test(input.joinedAt ?? "") ? input.joinedAt! : today();
+    await releaseNewcomer(email, { q });
     if (await one(`select 1 from users where lower(email) = $1`, [email])) throw new Error("Someone already uses that email");
     const teamId = optId(input.teamId);
     const hash = await hashPassword(input.password!);
@@ -97,6 +99,7 @@ export async function updateUserAccess(id: string, input: { name?: string; email
     if (input.email !== undefined) {
       const e = str(input.email ?? "", 160).toLowerCase();
       if (e && !EMAIL.test(e)) throw new Error("That email doesn't look right");
+      if (e && e !== cur.email?.toLowerCase()) await releaseNewcomer(e, { q });
       if (e && (await one(`select 1 from users where lower(email) = $1 and id <> $2`, [e, id]))) throw new Error("Someone already uses that email");
       set("email", e || null);
     }

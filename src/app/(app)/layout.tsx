@@ -1,4 +1,6 @@
 import { cookies } from "next/headers";
+import { SignInAgainOn401 } from "@/components/ailabs-client";
+import { ailabsOn } from "@/lib/ailabs-switch";
 import { requireUser } from "@/server/auth";
 import { canCostControl, canPackagingStock } from "@/server/auth/grants";
 import { navCounts } from "@/server/shell/counts";
@@ -16,6 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const hide = [...(cost ? [] : ["/functions"]), ...(pstock ? [] : ["/packaging-stock"])];
   return (
     <Toaster>
+      {ailabsOn() && <SignInAgainOn401 param="next" />}
       <div className="flex min-h-dvh">
         <NavRail counts={counts} user={{ name: user.name, title: user.title }} collapsed={jar.get(NAV_COOKIE)?.value === "1"} hide={hide} />
         <div className="min-w-0 flex-1">

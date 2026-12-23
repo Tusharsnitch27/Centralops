@@ -1,10 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { ailabsOn, PATH_HEADER } from "@/lib/ailabs-switch";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 
 // Fast gate: every page/API needs a valid signed session. Roles/permissions are enforced server-side.
 const withPath = (req: NextRequest) => {
   const h = new Headers(req.headers);
   h.set("x-pathname", req.nextUrl.pathname);
+  if (ailabsOn()) h.set(PATH_HEADER, req.nextUrl.pathname + req.nextUrl.search);
   return NextResponse.next({ request: { headers: h } });
 };
 
@@ -20,5 +22,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!login|api/auth|api/health|api/cron|api/v1/plan$|api/integrations/google/callback|_next/static|_next/image|favicon.ico|icon.svg).*)"],
+  matcher: ["/((?!login|password-login|auth/ailabs|api/auth|api/health|api/cron|api/v1/plan$|api/integrations/google/callback|_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };

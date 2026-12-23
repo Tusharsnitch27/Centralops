@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { dbConfigured, one, q } from "@/server/db";
 import { verifyPassword } from "@/server/auth/passwords";
+import { logSignin } from "@/lib/ailabs";
+import { ailabsOn } from "@/lib/ailabs-switch";
 import { safeNext, secureCookies, SESSION_COOKIE, SESSION_SECONDS, signSession } from "@/lib/session";
 
 // Relative Location: behind Coolify's proxy req.url carries the internal host (0.0.0.0:3000), so absolute redirects break sign-in.
@@ -17,7 +19,7 @@ const DUMMY = "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA$AAAA";
 /** HTML form POST: username (email), password, next → 303 back to /login with a reason, or into the app. */
 export async function POST(req: Request) {
   let username = "", next = "/";
-  const back = (error: string, extra = "") => redirectTo(`/login?error=${error}${extra}&next=${encodeURIComponent(next)}${username ? `&u=${encodeURIComponent(username)}` : ""}`);
+  const back = (error: string, extra = "") => redirectTo(`${ailabsOn() ? "/password-login" : "/login"}?error=${error}${extra}&next=${encodeURIComponent(next)}${username ? `&u=${encodeURIComponent(username)}` : ""}`);
   try {
     const form = await req.formData();
     username = String(form.get("username") ?? "").trim().toLowerCase();
@@ -32,8 +34,8 @@ export async function POST(req: Request) {
     if (!dbConfigured()) { console.error("[auth] DATABASE_URL is not set at runtime"); return back("config_db"); }
     if (recent(`ip:${ip}`).length >= MAX_FAILS * 3) return back("locked");
 
-    const u = await one<{ id: string; name: string; password_hash: string | null; active: boolean; mins: number | null }>(
-      `select id, name, password_hash, active, case when locked_until > now() then ceil(extract(epoch from (locked_until - now())) / 60)::int end as mins
+    const u = await one<{ id: string; name: string; email: string | null; role: string; password_hash: string | null; active: boolean; mins: number | null }>(
+      `select id, name, email, role, password_hash, active, case when locked_until > now() then ceil(extract(epoch from (locked_until - now())) / 60)::int end as mins
        from users where lower(email) = $1 or lower(username) = $1 order by active desc limit 1`, [username]);
     // locked: refuse before checking the password so the lock can't be raced
     if (u?.mins) return back("account_locked", `&m=${u.mins}`);
@@ -51,6 +53,11 @@ export async function POST(req: Request) {
       return back("invalid", `&left=${MAX_FAILS - (r?.fails ?? 0)}`);
     }
 
+    if (ailabsOn()) {
+      // office accounts come in through AI Labs; the password stays as the admins' backup
+      if (u.email?.toLowerCase().endsWith("@snitch.com") && u.role !== "admin") return back("office");
+      await logSignin(u.email ?? u.name, "signed in with a password");
+    }
     await q(`update users set failed_logins = 0, locked_until = null, last_seen_at = now() where id = $1`, [u.id]);
     // go through /api/auth/check: it confirms the browser kept the cookie, and says so if it didn't
     const res = redirectTo(`/api/auth/check?next=${encodeURIComponent(next)}`);

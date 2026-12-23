@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getUser } from "@/server/auth";
 import { exchangeCode, googleProfile, saveGoogleTokens } from "@/server/integrations/google";
+import { ailabsOn } from "@/lib/ailabs-switch";
 import { safeNext, secureCookies, SESSION_COOKIE, SESSION_SECONDS, signSession } from "@/lib/session";
 import { googleSignIn } from "@/server/auth/google";
 import { logActivity } from "@/server/core/activity";
@@ -13,6 +14,7 @@ export async function GET(req: Request) {
   let state: { nonce: string; mode: "connect" | "signin"; next: string } | null = null;
   try { state = JSON.parse(jar.get("co_oauth")?.value ?? "null"); } catch { state = null; }
   const fail = (path: string) => { const r = NextResponse.redirect(new URL(path, req.url)); r.cookies.delete("co_oauth"); return r; };
+  if (state?.mode === "signin" && ailabsOn()) return new NextResponse("Not found", { status: 404 }); // sign-in is AI Labs only; connecting a calendar still works
   if (state?.mode === "signin") return signIn(req, url, state, state.nonce === url.searchParams.get("state"));
   if (!state || state.nonce !== url.searchParams.get("state") || !url.searchParams.get("code")) return fail("/integrations?error=google");
 

@@ -1,8 +1,10 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { one } from "../db";
+import { ailabsSessionAlive } from "@/lib/ailabs";
+import { ailabsOn, PATH_HEADER } from "@/lib/ailabs-switch";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 
 export type Role = "admin" | "pm" | "owner" | "viewer" | "leadership";
@@ -30,13 +32,17 @@ export const getUser = cache(async (): Promise<User | null> => {
   }
   const s = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!s) return null;
+  if (s.sid) { if (!(await ailabsSessionAlive(s.sid))) return null; }
+  // with AI Labs on, a session made without it lasts 12 hours at most, whatever SESSION_HOURS says
+  else if (ailabsOn() && Date.now() / 1000 - (s.iat ?? 0) > 12 * 3600) return null;
   return one<User>(`select ${COLS} from users where id = $1 and active`, [s.uid]);
 });
 
 /** For pages/actions: the user, or redirect to /login. */
 export async function requireUser(): Promise<User> {
   const u = await getUser();
-  if (!u) redirect("/login");
+  // with AI Labs on, /login needs the link they opened to bring them back to it
+  if (!u) redirect(ailabsOn() ? `/login?next=${encodeURIComponent((await headers()).get(PATH_HEADER) ?? "/")}` : "/login");
   return u;
 }
 
