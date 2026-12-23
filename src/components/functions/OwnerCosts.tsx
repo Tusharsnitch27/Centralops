@@ -33,9 +33,9 @@ function causesOf(daily: DodData, fn: FnKey, on: Set<string>, planned: boolean):
 
 const Num = ({ v, strong }: { v: number | null; strong?: boolean }) => <td className={`whitespace-nowrap text-right tabular ${strong ? "font-semibold" : ""}`}>{v == null ? <span className="text-ink-4">Not known</span> : inrFull(v)}</td>;
 
-function Causes({ rows, title, note, total }: { rows: Cause[]; title: string; note?: ReactNode; total?: number | null }) {
+function Causes({ rows, title, note, total, id }: { id?: string; rows: Cause[]; title: string; note?: ReactNode; total?: number | null }) {
   if (!rows.length) return null;
-  return <section className="card mb-3">
+  return <section id={id} className="card mb-3 scroll-mt-28">
     <div className="px-4 py-3"><h2 className="font-semibold">{title}</h2>{note && <p className="mt-1 text-[12.5px] text-ink-3">{note}</p>}</div>
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
       <table className="table-base min-w-[860px]">
@@ -85,7 +85,7 @@ export function OwnerCosts({ daily, functions, owner, retail, shopify, premium, 
       : <StaffingTiles t={b} teamLabel={external ? "Cost of the teams in scope" : "Team cost"} cover={cover} partial={b.days < b.of} />}
     {trend}
     {!inventory && <WorkReconciliation t={b} split={b} note={`${pays}.${b.unmatchedDays ? ` ${b.unmatchedDays} more ${b.unmatchedDays === 1 ? "day has" : "days have"} attendance but no volume or projection (${inr(b.unmatchedCost)}) and ${b.unmatchedDays === 1 ? "is" : "are"} left out.` : ""}`} />}
-    {!inventory && <Causes title={external ? "Costs for this owner to review" : "Who answers for the difference"} rows={rows} total={external ? undefined : b.net}
+    {!inventory && <Causes id="causes" title={external ? "Costs for this owner to review" : "Who answers for the difference"} rows={rows} total={external ? undefined : b.net}
       note={external ? "This owner’s share of the difference between team cost and the work done. The rest sits with the teams that run the work."
         : "Staffing against plan sits with the team. Volume against projection sits with planning. A minus lowers the difference and isn’t a saving on its own."} />}
     {!inventory && <StaffingNotes daily={daily} />}

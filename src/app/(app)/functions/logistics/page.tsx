@@ -3,6 +3,7 @@ import { EmptyState, NoAccess } from "@/components/ui";
 import { AopHeader, carry, pickedMonth } from "@/components/aop/AopNav";
 import { ExpandRow } from "@/components/functions/ExpandRow";
 import { Bar, Drivers, FreightTiles, More, Mores, n0, Note, pc, r2, Table } from "@/components/functions/Freight";
+import { DirectionCost, type Leg, type Legs } from "@/components/functions/DirectionCost";
 import { LineTrend } from "@/components/functions/LineTrend";
 import { FilterRow, type Pick } from "@/components/functions/FilterRow";
 import { entitledUser } from "@/server/auth/grants";
@@ -70,13 +71,15 @@ async function b2cView({ month, months, before, now: period, was: prior, all, sp
   const calc = (rs: CourierRow[]) => {
     const t = (k: string) => rs.filter((r) => r.type === k), f = t("FWD"), fwd = add(f, (r) => r.awbs), cost = add(rs, (r) => r.cost), back = add(rs.filter((r) => r.type === "RTO" || r.type === "DTO"), (r) => r.awbs);
     const one = (k: string) => ({ awbs: add(t(k), (r) => r.awbs), cost: add(t(k), (r) => r.cost) });
-    const fq = f.filter((r) => r.qty != null);
-    return { cost, fwd, back, rate: per(cost, fwd), F: one("FWD"), R: one("RTO"), D: one("DTO"), perItem: per(add(fq, (r) => r.cost), add(fq, (r) => r.qty)), itemCover: per(add(fq, (r) => r.awbs), fwd) };
+    return { cost, fwd, back, rate: per(cost, fwd), F: one("FWD"), R: one("RTO"), D: one("DTO") };
   };
-  // items for each AWB, from cp_1's pickups of the same months
-  const perAwb = (ms: string[], courier: string) => { const rs = moved.filter((r) => ms.includes(r.month) && r.type === "FWD" && r.courier === courier); return per(known(rs, (r) => r.qty), add(rs, (r) => r.awbs)); };
-  // billed AWBs × each carrier's own items per AWB; nothing when a carrier with forward AWBs isn't in cp_1
-  const itemCost = (ms: string[], couriers = uniq(of(ms).map((r) => r.courier))) => { const xs = couriers.map((k) => ({ f: calc(of(ms, k)).fwd, i: perAwb(ms, k) })).filter((x) => x.f); return xs.length && xs.every((x) => x.i != null) ? per(add(couriers, (k) => calc(of(ms, k)).cost), add(xs, (x) => x.f * x.i!)) : null; };
+  // items = billed AWBs × that carrier's own items per AWB in cp_1, by month and direction; null when a carrier isn't in cp_1
+  const leg = (rs: B2c[], type: string): Leg => {
+    const mine = rs.filter((r) => r.type === type && (r.awbs || r.cost)), items = mine.map((r) => { const ship = moved.filter((x) => x.month === r.month && x.type === type && x.courier === r.courier), i = per(known(ship, (x) => x.qty), add(ship, (x) => x.awbs)); return !r.awbs ? 0 : i == null ? null : r.awbs * i; });
+    return { cost: add(mine, (r) => r.cost), awbs: add(mine, (r) => r.awbs), items: items.some((x) => x == null) ? null : items.reduce<number>((a, x) => a + x!, 0) };
+  };
+  const legs = (rs: B2c[]): Legs => ({ fwd: leg(rs, "FWD"), rto: leg(rs, "RTO"), dto: leg(rs, "DTO") });
+  const both = (l: Leg) => <>{r2(per(l.cost, l.awbs))}<span className="block text-[11.5px] text-ink-3">{r2(per(l.cost, l.items))}</span></>;
   const cur = calc(of(months)), was = of(before).length ? calc(of(before)) : null, now = uniq(of(months).map((r) => r.courier));
   const by = now.map((c) => ({ c, a: calc(of(months, c)), b: of(before, c).length ? calc(of(before, c)) : null })).sort((x, y) => y.a.cost - x.a.cost);
   // a handful of forward AWBs under thousands of returns gives no usable rate
@@ -86,21 +89,20 @@ async function b2cView({ month, months, before, now: period, was: prior, all, sp
     return <div className="max-w-3xl space-y-1.5 pr-4 text-[12.5px] text-ink-2">
       {a.fwd ? <p>All-in {r2(a.rate)} = forward {r2(fw(a))} + returns {r2(back(a))} per forward AWB.{b?.fwd ? ` In ${prior}: ${r2(b.rate)} = ${r2(fw(b))} + ${r2(back(b))}.` : ""}</p> : <p>No forward AWBs billed, so there is no cost per forward AWB.</p>}
       {a.fwd > 0 && b && b.fwd > 0 && Math.abs(back(a)! - back(b)!) > Math.abs(fw(a)! - fw(b)!) && <p>Most of the change is returns: {n0(a.D.awbs)} return pickups and {n0(a.R.awbs)} RTO on {n0(a.fwd)} forward AWBs, against {n0(b.D.awbs)} and {n0(b.R.awbs)} on {n0(b.fwd)}. The forward charge moved {r2(fw(a)! - fw(b)!)}.</p>}
-      <p className="text-ink-3">{a.perItem == null ? "Item counts aren’t in this month’s file, so there is no cost per item." : `Forward charge per item: ${r2(a.perItem)}${a.itemCover! < 0.995 ? `, on ${pc(a.itemCover)} of forward AWBs` : ""}. Returns aren’t in it.`} RTO {r2(per(a.R.cost, a.R.awbs))} and return pickup {r2(per(a.D.cost, a.D.awbs))} per AWB.</p></div>;
+      <p>{n0(a.fwd)} forward, {n0(a.R.awbs)} RTO and {n0(a.D.awbs)} customer return AWBs.</p></div>;
   };
   const right = "whitespace-nowrap text-right tabular", ships = add(cats, (c) => c.ships), base = cats.find((c) => c.grp === "Apparel only");
   return {
     picks: [{ label: "Carrier", param: "carrier", options: names.map((value) => ({ value })), picked: pick }], note: "All India. The bills don’t name a warehouse.",
     body: <>
       <FreightTiles month={period} prior={prior} billed={cur.cost} was={was?.cost ?? null} billedFoot={`${n0(cur.fwd)} forward, ${n0(cur.R.awbs)} RTO, ${n0(cur.D.awbs)} return pickups`} rate={cur.rate} rateWas={was?.rate ?? null}
-        rateLabel="Courier cost per forward AWB" rateFoot={itemCost(months) == null ? "All forward, RTO and return charges ÷ forward AWBs" : `Forward, RTO and returns together. About ${r2(itemCost(months))} per item`} />
-      <Trend title="Courier cost per forward AWB" sub={`Every loaded month, All India${pick.length ? `, ${pick.join(", ")}` : ""}. The dashed line marks ${mon(month)}.`}>
-        <LineTrend unit="rs" lines={["Cost per forward AWB"]} picked={mon(month)} data={all.map((m) => { const x = calc(of([m])); return { label: mon(m), v: { "Cost per forward AWB": x.rate }, note: `${inrFull(x.cost)} billed` }; })} /></Trend>
-      <section className="card mb-3"><div className="px-4 py-3"><h2 className="font-semibold">Carriers, {period}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">Open a carrier to see forward and return charges apart. Items per AWB is from cp_1, so cost per item is close, not billed.</p></div>
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Carriers"><table className="table-base min-w-[900px]"><thead><tr><th className="pl-11">Carrier</th><th className="text-right">Billed</th><th className="text-right">Forward</th><th className="text-right">RTO</th><th className="text-right">Returns</th><th className="text-right">Per fwd AWB</th><th className="text-right">{prior}</th><th className="text-right">Items / AWB</th><th className="text-right">Per item</th></tr></thead>
-          <tbody>{by.map((x) => <ExpandRow key={x.c} name={x.c} label={<span className="font-medium">{x.c}</span>} cols={9} cells={<><td className={right}>{inrFull(x.a.cost)}<Bar v={x.a.cost} max={by[0]!.a.cost} /></td><td className={right}>{n0(x.a.fwd)}</td><td className={right}>{pc(per(x.a.R.awbs, x.a.fwd))}</td><td className={right}>{n0(x.a.D.awbs)}</td>
-            <td className={right}>{x.a.fwd ? cell(x.c, months) : <span className="text-ink-3">Returns only</span>}</td><td className={`${right} text-ink-3`}>{x.b ? cell(x.c, before) : "—"}</td><td className={right}>{perAwb(months, x.c)?.toFixed(2) ?? "—"}</td><td className={right}>{x.a.fwd && !thinForward(x.a.fwd, x.a.back) ? r2(itemCost(months, [x.c])) : "—"}</td></>}>{about(x)}</ExpandRow>)}
-            <tr className="border-t-2 border-line font-semibold"><td className="pl-11">Total</td><td className={right}>{inrFull(cur.cost)}</td><td className={right}>{n0(cur.fwd)}</td><td className={right}>{pc(per(cur.R.awbs, cur.fwd))}</td><td className={right}>{n0(cur.D.awbs)}</td><td className={right}>{r2(cur.rate)}</td><td className={`${right} text-ink-3`}>{r2(was?.rate)}</td><td /><td className={right}>{r2(itemCost(months))}</td></tr></tbody></table></div></section>
+        rateLabel="All-in cost per forward AWB" rateFoot="Forward + RTO + customer returns, ÷ forward AWBs" />
+      <DirectionCost now={legs(of(months))} was={was && legs(of(before))} period={period} prior={prior} picked={mon(month)} months={all.map((m) => ({ label: mon(m), legs: legs(of([m])) }))} />
+      <section className="card mb-3"><div className="px-4 py-3"><h2 className="font-semibold">Carriers, {period}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">Cost per AWB, with cost per item under it. All-in adds the three and divides by forward AWBs. Open a carrier for counts and what changed.</p></div>
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Carriers"><table className="table-base min-w-[900px]"><thead><tr><th className="pl-11">Carrier</th><th className="text-right">Billed</th><th className="text-right">Forward</th><th className="text-right">RTO</th><th className="text-right">Returns (DTO)</th><th className="text-right">RTO rate</th><th className="text-right">All-in</th><th className="text-right">All-in, {prior}</th></tr></thead>
+          <tbody>{by.map((x) => <ExpandRow key={x.c} name={x.c} label={<span className="font-medium">{x.c}</span>} cols={8} cells={<><td className={right}>{inrFull(x.a.cost)}<Bar v={x.a.cost} max={by[0]!.a.cost} /></td><td className={right}>{both(legs(of(months, x.c)).fwd)}</td><td className={right}>{both(legs(of(months, x.c)).rto)}</td><td className={right}>{both(legs(of(months, x.c)).dto)}</td><td className={right}>{x.a.fwd && !thinForward(x.a.fwd, x.a.back) ? pc(per(x.a.R.awbs, x.a.fwd)) : "—"}</td>
+            <td className={right}>{x.a.fwd ? cell(x.c, months) : <span className="text-ink-3">Returns only</span>}</td><td className={`${right} text-ink-3`}>{x.b ? cell(x.c, before) : "—"}</td></>}>{about(x)}</ExpandRow>)}
+            <tr className="border-t-2 border-line font-semibold"><td className="pl-11">Total</td><td className={right}>{inrFull(cur.cost)}</td><td className={right}>{both(legs(of(months)).fwd)}</td><td className={right}>{both(legs(of(months)).rto)}</td><td className={right}>{both(legs(of(months)).dto)}</td><td className={right}>{pc(per(cur.R.awbs, cur.fwd))}</td><td className={right}>{r2(cur.rate)}</td><td className={`${right} text-ink-3`}>{r2(was?.rate)}</td></tr></tbody></table></div></section>
       <Drivers b={was && b2cBridge(of(before), of(months))} from={prior} to={period} unit="AWB" shown="A carrier’s rate covers its forward, RTO and return charges together; the rate shown is the forward one where there is one." />
       <Mores>
         <More title="Cost per forward AWB by carrier, every month" sub="All India">
@@ -192,6 +194,7 @@ async function rvpView({ month, months: picked, before, now, was: prior, all, sp
   const units = (r: Rvp) => (mp ? r.boxes : r.qty), unit = mp ? "box" : "item";
   const calc = (rs: Rvp[]) => { const ok = rs.filter((r) => units(r) && r.amount != null); return { cost: known(rs, (r) => r.amount), lrs: known(rs, (r) => r.lrs), boxes: known(rs, (r) => r.boxes), qty: known(rs, (r) => r.qty), rate: per(add(ok, (r) => r.amount), add(ok, units)), adhoc: known(rs, (r) => r.adhoc) }; };
   const cur = calc(inM(picked)), was = inM(before).length ? calc(inM(before)) : null, cells = (ms: string[]) => inM(ms).map((r) => ({ k: `${r.partner}|${r.direction}`, units: units(r), cost: r.amount ?? 0 }));
+  const ways = mp ? ["Forward", "RTO"].filter((w) => rows.some((r) => DIR[r.direction] === w)) : [`Cost per ${unit}`]; // forward and RTO are different work, so each has its own line
   const name = (r: Rvp) => (mp ? `${r.partner}, ${way(r.direction)}` : r.partner);
   const months = <Table label="Billed by month" min={820} head={["Carrier", ...all.map(mon)]} rows={uniq(rows.map(name)).map((k) => [k, ...all.map((m) => inrFull(known(inM([m]).filter((r) => name(r) === k), (r) => r.amount)))])} total={["Total", ...all.map((m) => inrFull(calc(inM([m])).cost))]} />;
   return {
@@ -199,7 +202,7 @@ async function rvpView({ month, months: picked, before, now, was: prior, all, sp
     body: <>
       <FreightTiles month={now} prior={prior} billed={cur.cost} was={was?.cost ?? null} billedFoot={`${n0(cur.lrs)} LRs, ${n0(cur.boxes)} boxes${cur.qty == null ? "" : `, ${n0(cur.qty)} items`}`} rate={cur.rate} rateWas={was?.rate ?? null} rateLabel={`Cost per ${unit}`}
         rateFoot={mp ? "Forward and RTO charges ÷ boxes. The files have no item count" : "Return pickup charges ÷ items returned"} />
-      <Trend title={mp ? "Marketplace cost per box" : "Store return cost per item"} sub={`Every loaded month, All India. The dashed line marks ${mon(month)}.`}><LineTrend unit="rs" lines={[`Cost per ${unit}`]} picked={mon(month)} data={all.map((m) => { const x = calc(inM([m])); return { label: mon(m), v: { [`Cost per ${unit}`]: x.rate }, note: `${inrFull(x.cost)} billed` }; })} /></Trend>
+      <Trend title={mp ? "Marketplace cost per box" : "Store return cost per item"} sub={`Every loaded month, All India. The dashed line marks ${mon(month)}.`}><LineTrend unit="rs" lines={ways} picked={mon(month)} data={all.map((m) => { const x = calc(inM([m])); return { label: mon(m), v: mp ? Object.fromEntries(ways.map((w) => [w, calc(inM([m]).filter((r) => DIR[r.direction] === w)).rate])) : { [ways[0]!]: x.rate }, note: `${inrFull(x.cost)} billed` }; })} /></Trend>
       <Drivers b={was && priceBridge(cells(before), cells(picked))} from={prior} to={now} unit={unit} label={(k) => { const [p, d] = k.split("|") as [string, string]; return mp ? `${p}, ${way(d)}` : p; }} owner={{ volume: mp ? "Marketplace team" : "Returns team" }} />
       <section className="card mb-3"><h2 className="px-4 py-3 font-semibold">{mp ? "Carriers and direction" : "Carriers"}, {now}</h2>
         <Table label="Carriers" min={820} left={mp ? [1] : []} head={["Carrier", ...(mp ? ["Direction"] : []), "LRs", "Boxes", ...(mp ? [] : ["Items"]), "Billed", "Ad hoc part", `Per ${unit}`, prior]}

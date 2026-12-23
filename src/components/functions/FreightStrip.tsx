@@ -16,7 +16,7 @@ export function FreightStrip({ f, fn, label }: { f: Freight; fn: FnKey; label?: 
   const parts = [{ k: "Forward", v: m.fwd, foot: "To deliver" }, ...(f.rto ? [{ k: "RTO", v: m.rto, foot: m.perRto == null ? "Undelivered, sent back" : `${r2(m.perRto)} per RTO AWB` }] : []),
     ...(f.ret ? [{ k: f.ret, v: m.ret, foot: m.perReturn == null ? "No return bills" : `${r2(m.perReturn)} per returned ${f.unit}` }] : [])];
   return (
-    <section aria-label={title} className="card mb-3 overflow-hidden">
+    <section id="logistics" aria-label={title} className="card mb-3 scroll-mt-28 overflow-hidden">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-5 pt-3.5"><h2 className="font-semibold">{title}, {fmtMonth(m.month)}</h2>
         <Link href={`/functions/logistics?view=${VIEW[fn]}&month=${m.month}`} className="text-[12.5px] font-medium text-accent-ink hover:underline">Carrier details</Link></div>
       <dl className="flex flex-wrap items-start gap-x-8 gap-y-3 px-5 pb-4 pt-2.5">

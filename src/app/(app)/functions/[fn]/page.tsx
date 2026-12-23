@@ -82,14 +82,17 @@ export default async function FunctionPage({ params, searchParams }: { params: P
       <FunctionsHeader active={fn} q={q} title={FN[fn].label}
         subtitle={mode === "day" ? `${fmtDate(win.from)} to ${fmtDate(win.to)}` : "Financial year to date"} />
 
+      <nav aria-label="On this page" className="sticky top-14 z-20 -mx-1 mb-3 flex flex-wrap gap-1.5 bg-canvas px-1 py-2 text-[12.5px]">
+        {[...(freight ? [["logistics", "Logistics cost"]] : []), ["trend", "Trend"], ["causes", "Who answers"], ["sla", "SLA and details"]].map(([id, name]) => <a key={id} href={`#${id}`} className="rounded-full border border-line bg-surface px-3 py-1 text-ink-2 transition-colors hover:border-ink-3 hover:text-ink">{name}</a>)}
+      </nav>
       <OwnerCosts daily={daily} functions={[fn]} q={q} retail={fn === "b2b_retail" ? view : null}
         shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={
           <>{freight && <FreightStrip f={freight} fn={fn} />}
-          <section aria-label="Trend" className="card mb-3 px-4 py-3">
+          <section id="trend" aria-label="Trend" className="card mb-3 scroll-mt-28 px-4 py-3">
             <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day" received={RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} overlayOff={fn === "b2b_retail"} freight={freight} />
           </section></>} />
 
-      <div className="space-y-3">
+      <div id="sla" className="scroll-mt-28 space-y-3">
         <Section open title="SLA and team size" sub="What is measured now, and the team a different SLA would need"><SlaTable fn={fn} p={view.pointers} />
           {view.prepack.map((x) => <p key={x} className="px-4 pb-2.5 text-[12.5px] text-ink-2">Pre-packs: {x}</p>)}</Section>
         {view.logisticsGap && <Section title="Freight difference" sub="Freight only. Not part of staffing"><GapTable title="Cause" parts={view.logisticsGap} /></Section>}
