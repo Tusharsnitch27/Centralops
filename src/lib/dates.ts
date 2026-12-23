@@ -42,6 +42,8 @@ export function fmtDate(date: string | null | undefined, opts: { year?: boolean;
   return opts.dow ? `${DOW[d.getUTCDay()]}, ${withYear}` : withYear;
 }
 /** 'Oct 26' style month label for a period. */
+/** "Nov ’26", or "Sep ’26 to Nov ’26" for several months in order. */
+export const fmtMonths = (ms: string[]) => (ms.length < 2 ? fmtMonth(ms[0]!) : `${fmtMonth(ms[0]!)} to ${fmtMonth(ms.at(-1)!)}`);
 export const fmtMonth = (period: string, withYear = true) => {
   const d = new Date(`${period.slice(0, 7)}-01T00:00:00Z`);
   return withYear ? `${MON[d.getUTCMonth()]} ’${String(d.getUTCFullYear()).slice(2)}` : MON[d.getUTCMonth()];

@@ -52,3 +52,10 @@ export const lrSum = (rs: Lr[]) => ({ lrs: sum(rs, (r) => r.lrs), freight: sum(r
   one: per(sum(rs, (r) => r.oneLrs), sum(rs, (r) => r.lrs)), oneF: per(sum(rs, (r) => r.oneFreight), sum(rs, (r) => r.freight)) });
 /** A rate is shown only when nearly every carrier LR has a price and a quantity. */
 export const lrUsable = (a: ReturnType<typeof lrSum>) => a.rated > 0 && a.rated >= 0.95 * (a.lrs - a.own);
+
+/** Bills come by month: the billed months inside the dates picked, else the last bill before they end (inRange false), and the same number of months just before, when all are billed. */
+export function billedIn(window: string[], billed: string[], shift: (m: string, n: number) => string) {
+  const all = [...billed].sort(), hit = all.filter((m) => window.includes(m)), end = window.at(-1) ?? "", last = all.filter((m) => m <= end).at(-1) ?? all.at(-1);
+  const months = hit.length ? hit : last ? [last] : [], back = months.map((m) => shift(m, -months.length));
+  return { months, before: back.length && back.every((m) => all.includes(m)) ? back : [], inRange: hit.length > 0, unbilled: window.filter((m) => !all.includes(m)) };
+}

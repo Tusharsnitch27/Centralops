@@ -92,7 +92,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
           <section id="trend" aria-label="Trend" className="card mb-3 scroll-mt-28 px-4 py-3">
             <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day" received={RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} overlayOff={fn === "b2b_retail"} freight={freight} costChart={fn !== "b2b_retail"} />
           </section>
-          {fn === "b2b_retail" && <StoreFreight site={site} upTo={win.months.at(-1)!} />}</>} />
+          {fn === "b2b_retail" && <StoreFreight site={site} window={win.months} />}</>} />
 
       <div id="sla" className="scroll-mt-28 space-y-3">
         <Section open title="SLA and team size" sub="What is measured now, and the team a different SLA would need"><SlaTable fn={fn} p={view.pointers} />

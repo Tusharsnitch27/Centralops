@@ -28,10 +28,12 @@ export interface FunctionView { fn: FnKey; site: FnSite; mode: FnMode; points: P
   explain: { notes: { month: string; site: string; note: string }[]; adhoc: AdhocRow[]; sharedTeam: string | null };
   /** B2B Retail: cross-zone freight over the window (+ = extra paid); null when a month lacks a bill, named in missing */
   crossZone: { rupees: number | null; missing: string | null } | null }
-/** One month's carrier cost for each unit sent out (freight.ts). total = the parts added up; perRto / perReturn = ₹ for each unit that came back; from = the billed month whose rates stand in. */
-export interface FreightMonth { month: string; fwd: number | null; rto: number | null; ret: number | null; total: number | null; billed: number | null; perRto: number | null; perReturn: number | null; from: string | null }
-/** ret = what return charges are called, null when the function has none; rto = RTO is billed apart */
-export interface Freight { unit: "item" | "AWB"; ret: string | null; rto: boolean; months: FreightMonth[]; latest: FreightMonth | null; prior: FreightMonth | null; notes: string[] }
+/** Carrier cost for each unit sent out (freight.ts). total = the parts added up; perRto / perReturn = ₹ for each unit that came back. */
+export interface FreightCost { fwd: number | null; rto: number | null; ret: number | null; total: number | null; billed: number | null; perRto: number | null; perReturn: number | null; /** months with a return bill */ retIn: string[] }
+/** from = the billed month whose rates stand in */
+export interface FreightMonth extends FreightCost { month: string; from: string | null }
+/** ret = what return charges are called, null when the function has none; rto = RTO is billed apart. period = the billed months in the dates picked, added up (inRange false: none is billed, so the last bill); prior = as many months just before; unbilled = picked months without a bill. */
+export interface Freight { unit: "item" | "AWB"; ret: string | null; rto: boolean; months: FreightMonth[]; period: (FreightCost & { months: string[] }) | null; prior: (FreightCost & { months: string[] }) | null; inRange: boolean; unbilled: string[]; notes: string[] }
 /** One ad-hoc task: ₹ = man-days × the month's salary ÷ 23; covers = its share of that site-month's gap left after volume and plan
  *  (output per head + ad-hoc), % — null when the month has no gap to set it against. */
 export interface AdhocRow { month: string; site: string; task: string; dates: string | null; manDays: number; rupees: number | null; covers: number | null; note: string | null }

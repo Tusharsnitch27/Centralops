@@ -180,7 +180,12 @@ await assert.rejects(repair.undoRepair(actor, (await repair.checkRepair()).last.
 assert.equal(await state(), edited);
 // Why the freight bill moved: the parts add up to the change exactly, on the real October and November courier bills
 {
-  const { b2cBridge, priceBridge, thinForward } = await import("../src/server/aop/lgMath.ts");
+  const { b2cBridge, billedIn, priceBridge, thinForward } = await import("../src/server/aop/lgMath.ts");
+  // the months a date range covers: billed ones inside it, else the last bill before it ends
+  const shift = (m, n) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)).toISOString().slice(0, 10), bills = ["2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01"];
+  const pick = (...w) => { const x = billedIn(w, bills, shift); return [x.months.join(), x.before.join(), x.inRange, x.unbilled.join()].join("|"); };
+  for (const [got, want] of [[pick("2026-11-01", "2026-12-01"), "2026-11-01|2026-10-01|true|2026-12-01"], [pick("2026-10-01", "2026-11-01"), "2026-10-01,2026-11-01|2026-08-01,2026-09-01|true|"], [pick("2026-12-01"), "2026-11-01|2026-10-01|false|2026-12-01"], [pick("2026-08-01"), "2026-08-01||true|"]])
+    if (got !== want) throw new Error(`billedIn: ${got} != ${want}`);
   const near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} is not ${b}`), all = (b) => b.volume + b.mix + b.returns + b.other + [...b.rates, ...b.fresh].reduce((a, r) => a + r.rupees, 0);
   // 100 units at 10 and 100 at 20 → 150 at 11 and 50 at 20, 10 at a new 30, and 7 without units
   const b = priceBridge([{ k: "A", units: 100, cost: 1000 }, { k: "B", units: 100, cost: 2000 }], [{ k: "A", units: 150, cost: 1650 }, { k: "B", units: 50, cost: 1000 }, { k: "C", units: 10, cost: 300 }, { k: "D", units: null, cost: 7 }]);

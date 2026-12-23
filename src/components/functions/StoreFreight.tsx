@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { lrGroups, zoneLanes, type LgSite, type LrGroup } from "@/server/aop/lgAnalysis";
-import { lrSum, lrUsable, per } from "@/server/aop/lgMath";
+import { billedIn, lrSum, lrUsable, per } from "@/server/aop/lgMath";
 import { dearerWh } from "@/server/functions/math";
-import { addMonths, fmtMonth } from "@/lib/dates";
+import { addMonths, fmtMonth, fmtMonths } from "@/lib/dates";
 import { inr, inrFull } from "@/lib/format";
 import { Bar, n0, Note, pc, r2, Table } from "./Freight";
 import { LineTrend } from "./LineTrend";
@@ -35,22 +35,22 @@ export function CrossZone({ lanes, months, period }: { lanes: Awaited<ReturnType
   );
 }
 
-/** B2B Retail's freight, moved here from Logistics: store orders month on month, then the latest billed month by purpose and across zones. */
-export async function StoreFreight({ site, upTo }: { site: LgSite; upTo: string }) {
-  const every = await lrGroups(), all = [...new Set(every.map((r) => r.month))].sort(), month = all.filter((m) => m <= upTo).at(-1);
-  if (!month) return null;
-  const lanes = await zoneLanes([month]), prev = addMonths(month, -1), now = fmtMonth(month), was = fmtMonth(prev), scope = site === "Both" ? "Both sites" : site;
+/** B2B Retail's freight, moved here from Logistics: store orders month on month, then the billed months in the dates picked by purpose and across zones. */
+export async function StoreFreight({ site, window }: { site: LgSite; window: string[] }) {
+  const every = await lrGroups(), all = [...new Set(every.map((r) => r.month))].sort(), { months, before } = billedIn(window, all, addMonths);
+  if (!months.length) return null;
+  const lanes = await zoneLanes(months), now = fmtMonths(months), was = before.length ? fmtMonths(before) : "Before", scope = site === "Both" ? "Both sites" : site;
   const rows = every.filter((r) => (site === "Both" || r.site === site) && purposeOf(r)), sites = site === "Both" ? ["South", "North"] : [site];
-  const inM = (m: string, p?: string) => rows.filter((r) => r.month === m && (!p || purposeOf(r) === p)), cur = lrSum(inM(month));
+  const inM = (ms: string[], p?: string) => rows.filter((r) => ms.includes(r.month) && (!p || purposeOf(r) === p)), cur = lrSum(inM(months));
   const shown = (a: ReturnType<typeof lrSum>) => (lrUsable(a) ? r2(a.rate) : "—");
   const line = (k: ReactNode, a: typeof cur, b: typeof cur) => [k, n0(a.lrs), a.items ? n0(a.items) : "—", <>{inrFull(a.freight)}{a !== cur && <Bar v={a.freight} max={cur.freight} />}</>, shown(a), shown(b), pc(a.one)];
-  const purposes = [...new Set(inM(month).map((r) => purposeOf(r)!))].map((p) => ({ p, a: lrSum(inM(month, p)), b: lrSum(inM(prev, p)) })).sort((x, y) => y.a.freight - x.a.freight);
+  const purposes = [...new Set(inM(months).map((r) => purposeOf(r)!))].map((p) => ({ p, a: lrSum(inM(months, p)), b: lrSum(inM(before, p)) })).sort((x, y) => y.a.freight - x.a.freight);
   return <div id="freight" className="scroll-mt-28">
     <section aria-label="Freight per item, store orders" className="card mb-3 px-4 py-3"><h2 className="font-semibold">Freight per item, store orders</h2>
-      <p className="mb-2 mt-0.5 text-[12.5px] text-ink-3">Month on month, {scope}. Fresh allocation and replenishment. Own vehicle isn’t included.</p>
-      <LineTrend unit="rs" lines={sites} picked={now} data={all.map((m) => ({ label: fmtMonth(m), v: Object.fromEntries(sites.map((s) => [s, lrSum(rows.filter((r) => r.month === m && r.site === s && ORDERS.includes(r.purpose))).rate])), note: `${inrFull(add(inM(m).filter((r) => ORDERS.includes(r.purpose)), (r) => r.freight))} billed` }))} /></section>
+      <p className="mb-2 mt-0.5 text-[12.5px] text-ink-3">Every billed month, {scope}. Fresh allocation and replenishment. Own vehicle isn’t included.</p>
+      <LineTrend unit="rs" lines={sites} picked={fmtMonth(months.at(-1)!)} data={all.map((m) => ({ label: fmtMonth(m), v: Object.fromEntries(sites.map((s) => [s, lrSum(rows.filter((r) => r.month === m && r.site === s && ORDERS.includes(r.purpose))).rate])), note: `${inrFull(add(inM([m]).filter((r) => ORDERS.includes(r.purpose)), (r) => r.freight))} billed` }))} /></section>
     <section className="card mb-3"><div className="px-4 py-3"><h2 className="font-semibold">Store freight by purpose, {now}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">{scope}. Only what went to retail stores.</p></div>
-      <Table label="Store freight by purpose" min={760} head={["Purpose", "LRs", "Items", "Billed", "Per item", was, "One-box LRs"]} rows={purposes.map((x) => line(x.p, x.a, x.b))} total={line("Total", cur, lrSum(inM(prev)))} /></section>
-    <CrossZone lanes={lanes} months={[month]} period={now} />
+      <Table label="Store freight by purpose" min={760} head={["Purpose", "LRs", "Items", "Billed", "Per item", was, "One-box LRs"]} rows={purposes.map((x) => line(x.p, x.a, x.b))} total={line("Total", cur, lrSum(inM(before)))} /></section>
+    <CrossZone lanes={lanes} months={months} period={now} />
   </div>;
 }

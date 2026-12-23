@@ -15,7 +15,7 @@ import { simpleRow, rowTotals } from "@/server/functions/planMath";
 import { fnWindow } from "@/server/functions/view";
 import type { FnKey, Freight } from "@/server/functions/types";
 import { freightCost } from "@/server/functions/freight";
-import { fmtDate, fmtMonth } from "@/lib/dates";
+import { fmtDate, fmtMonth, fmtMonths } from "@/lib/dates";
 import { dayRange, fnHref, parseMode, parseSite, teamOf } from "@/lib/functions";
 import { heads1 as hc, inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -67,15 +67,15 @@ type Row = ReturnType<typeof simpleRow> & { fn: FnKey | "support" };
 /** The one table: people present and planned a day, and what they cost. Each row opens the work done, roster, coverage and SLA. */
 function FunctionTable({ rows, view, of, q, freight }: { freight: Partial<Record<string, Freight | null>>; rows: Row[]; view: OverviewData; of: number; q: Parameters<typeof fnHref>[1] }) {
   const sorted = [...rows].sort((a, b) => (b.over ?? -Infinity) - (a.over ?? -Infinity)), total = rowTotals(rows.filter((r) => r.basis === "plan"));
-  const cells = (r: Pick<Row, "planHeads" | "actualHeads" | "team" | "plan" | "over" | "perUnit">, fn?: string) => { const f = fn ? freight[fn] : null, m = f?.latest; return <>
+  const cells = (r: Pick<Row, "planHeads" | "actualHeads" | "team" | "plan" | "over" | "perUnit">, fn?: string) => { const f = fn ? freight[fn] : null, m = f?.period; return <>
     <td className="text-right tabular">{hc(r.actualHeads)}</td><td className="text-right tabular text-ink-3">{hc(r.planHeads)}</td>
     <td className="whitespace-nowrap text-right tabular">{inr(r.team)}</td><td className="whitespace-nowrap text-right tabular text-ink-3">{inr(r.plan)}</td>
     <td className={cn("whitespace-nowrap text-right font-medium tabular", overTone(r.over))}>{r.over == null ? "—" : inr(r.over, { sign: true })}</td>
     <td className="whitespace-nowrap text-right tabular">{rs(r.perUnit)}</td>
-    <td className="whitespace-nowrap text-right tabular">{m?.total == null ? <span className="text-ink-4">—</span> : <>{rs(m.total)}<span className="block text-[11px] text-ink-3">per {f!.unit}, {fmtMonth(m.month)}</span></>}</td></>; };
+    <td className="whitespace-nowrap text-right tabular">{m?.total == null ? <span className="text-ink-4">—</span> : <>{rs(m.total)}<span className="block text-[11px] text-ink-3">per {f!.unit}, {fmtMonths(m.months)}</span></>}</td></>; };
   return (
     <section className="card">
-      <div className="px-4 py-3"><h2 className="font-semibold">By function</h2><p className="mt-0.5 text-[12.5px] text-ink-3">Present and planned are people on shift a day. Planned is what the projected volume needed. Logistics is the latest carrier bill, forward and returns.</p></div>
+      <div className="px-4 py-3"><h2 className="font-semibold">By function</h2><p className="mt-0.5 text-[12.5px] text-ink-3">Present and planned are people on shift a day. Planned is what the projected volume needed. Logistics is forward and returns for the billed months in your dates, or the last bill if none is billed yet.</p></div>
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="By function">
         <table className="table-base min-w-[860px]">
           <thead><tr><th>Function</th><th className="text-right">Present</th><th className="text-right">Planned</th>
