@@ -143,15 +143,6 @@ assert.equal(bp.processed, null);
 console.log("functions Both OK");
 
 // Task 5 / Task 6 fix 1: an order re-timed to the nearest rulebook weekday forward (early) or back (breached), within 6 days
-import { retimeToWeekday } from "../src/server/functions/aggregate.ts";
-assert.equal(retimeToWeekday("2026-11-04", "Monday", "forward"), "2026-11-09"); // Wed → next Mon
-assert.equal(retimeToWeekday("2026-11-04", "Monday", "back"), "2026-11-02");
-assert.equal(retimeToWeekday("2026-11-04", "Wednesday", "forward"), "2026-11-04");
-assert.equal(retimeToWeekday("2026-11-04", "Wednesday", "back"), "2026-11-04");
-assert.equal(retimeToWeekday("2026-11-06", "Monday", "forward"), "2026-11-09"); // Fri early for Monday → the coming Monday, not the past one
-assert.equal(retimeToWeekday("2026-11-08", "Monday", "forward"), "2026-11-09");
-assert.equal(retimeToWeekday("2026-11-04", "Saturday", "back"), "2026-10-31");
-assert.equal(retimeToWeekday("2026-11-04", "Someday", "forward"), "2026-11-04");
 console.log("functions retime OK");
 
 // Fix round 1: a month's ₹ shared to the window by processed units
@@ -208,18 +199,22 @@ console.log("functions month per-unit OK");
 
 // Task 2 (backfill): order placement against the next rulebook cutoff (Malhar, 25 Nov 2026): ≤ 48 h before = within (the window); 48–72 h = early;
 // after the cutoff or > 72 h before (placed after the previous one) = breached
-import { placementSla } from "../src/server/functions/aggregate.ts";
-const wed = { cutoff: "Wednesday 12 PM" };
-assert.equal(placementSla("2026-06-03T10:00", wed), "WITHIN_SLA");                 // the cutoff day, before 12 PM
-assert.equal(placementSla("2026-06-03 14:00:00", wed), "BREACHED");                 // after it
-assert.equal(placementSla("2026-06-01T12:00", wed), "WITHIN_SLA");                 // Monday 12 PM: exactly 48 h before
-assert.equal(placementSla("2026-06-01T11:00", wed), "EARLY_CREATION");             // 49 h before
-assert.equal(placementSla("2026-05-31T12:00", wed), "EARLY_CREATION");             // Sunday 12 PM: exactly 72 h
-assert.equal(placementSla("2026-05-31T10:00", wed), "BREACHED");                   // 74 h: after the previous cutoff
-assert.equal(placementSla("2026-05-30T15:00", { cutoff: "Monday 9 AM" }), "WITHIN_SLA");     // Saturday 3 PM for Monday 9 AM: 42 h
-assert.equal(placementSla("2026-05-29T15:00", { cutoff: "Monday 9 AM" }), "EARLY_CREATION"); // Friday 3 PM: 66 h
-assert.equal(placementSla("2026-06-03T10:00", null), null);
-assert.equal(placementSla("2026-06-03T10:00", { cutoff: "" }), null);
+import { rulebookSlot } from "../src/server/functions/aggregate.ts";
+{ const at = (ts, cutoff, tat, orderDay = null) => rulebookSlot(ts, { orderDay, cutoff, tat }), sla = (...x) => at(...x)?.sla, wed = ["Wednesday 12 PM", "Wednesday 6 PM"];
+  assert.equal(sla("2026-06-03T10:00", ...wed), "WITHIN_SLA");      // the cutoff day, before 12 PM
+  assert.equal(sla("2026-06-03 14:00:00", ...wed), "BREACHED");      // after it
+  assert.equal(sla("2026-06-01T12:00", ...wed), "WITHIN_SLA");      // Monday 12 PM: exactly 48 h before
+  assert.equal(sla("2026-06-01T11:00", ...wed), "EARLY_CREATION");  // 49 h before
+  assert.equal(sla("2026-05-31T10:00", ...wed), "BREACHED");        // 74 h
+  // Friday is the rulebook's order day for a Monday cutoff: on time from Friday 00:00, and worked on Monday, not Friday
+  assert.deepEqual(at("2026-05-29T00:00", "Monday 9 AM", "Monday 6 PM", "Friday"), { on: "2026-06-01", sla: "WITHIN_SLA" });
+  assert.equal(sla("2026-05-28T23:59", "Monday 9 AM", "Monday 6 PM", "Friday"), "BREACHED");
+  assert.equal(at("2026-05-29T15:00", "Sunday 4 PM", "Monday 5 AM", "Friday").on, "2026-05-31");       // a 5 AM handover is the night before's work
+  assert.equal(at("2026-05-29T15:00", "Saturday 9 AM", "Saturday 6 PM", "Friday").on, "2026-05-30");
+  assert.equal(at("2026-06-03T14:00", ...wed).on, "2026-06-03");                                      // late the same day keeps that day's slot
+  assert.equal(at("2026-06-04T09:00", ...wed).on, "2026-06-10");                                      // a day late waits for the next one
+  assert.equal(at("2026-06-01T10:00", "Tuesday 9 AM", "Monday 6 PM", "Monday").on, "2026-06-02");      // the sheet's slot is before its own cutoff: the cutoff day
+  for (const bad of [null, { orderDay: null, cutoff: "", tat: "Monday 6 PM" }, { orderDay: null, cutoff: "Monday 9 AM", tat: null }]) assert.equal(rulebookSlot("2026-06-03T10:00", bad), null); }
 console.log("functions placement OK");
 
 // Task 3 (backfill): returns are two functions over disjoint streams; B2B returns' processed is null on a day the putaway feed
@@ -265,20 +260,13 @@ close(fb.idealCostPerUnit, 10);
 close(s1.idealCostPerUnit, 10);
 console.log("functions same-days per-unit OK");
 
-// Task 6 (backfill): the rulebook scenario moves only late orders (EARLY_CREATION / BREACHED); WITHIN_SLA and no-rule (null) orders keep their day
-import { retimeOrders, scenarioDelta, placementShare } from "../src/server/functions/aggregate.ts";
-const wedOrders = [ // Wed 4 Nov; slot "Monday 6 PM" → breached back to Mon 2 Nov, early forward to Mon 9 Nov
-  { day: "2026-11-04", site: "South", tat: "Monday 6 PM", sla: "BREACHED", qty: 10 },
-  { day: "2026-11-04", site: "South", tat: "Monday 6 PM", sla: "EARLY_CREATION", qty: 5 },
-  { day: "2026-11-04", site: "South", tat: "Monday 6 PM", sla: "WITHIN_SLA", qty: 7 },
-  { day: "2026-11-04", site: "South", tat: "Monday 6 PM", sla: null, qty: 3 },
-  { day: "2026-11-04", site: "South", tat: null, sla: "BREACHED", qty: 2 }, // no slot: stays
-];
-const rt = retimeOrders(wedOrders, "2026-11-01", "2026-11-30");
-assert.equal(rt.find((r) => r.day === "2026-11-02").received, 10);
-assert.equal(rt.find((r) => r.day === "2026-11-09").received, 5);
-assert.equal(rt.find((r) => r.day === "2026-11-04").received, 12); // 7 within + 3 no rule + 2 no slot
-assert.equal(rt.length, 3);
+// Rulebook followed: weekday averages count each weekday's days, sites added up; a weekday not in the window is unknown, a day without work is 0
+import { weekdayAverages, scenarioDelta, placementShare } from "../src/server/functions/aggregate.ts";
+const wk = weekdayAverages([{ day: "2026-11-02", site: "South", placed: 5, processed: 10, rulebook: 4 }, { day: "2026-11-02", site: "North", placed: 1, processed: 20, rulebook: 6 }, { day: "2026-11-30", site: "South", placed: 99, processed: 99, rulebook: 99 }],
+  ["2026-11-02", "2026-11-03", "2026-11-09"]);
+assert.deepEqual(wk[0], { key: "Monday", placed: 3, processed: 15, rulebook: 5 });
+assert.deepEqual(wk[1], { key: "Tuesday", placed: 0, processed: 0, rulebook: 0 });
+assert.equal(wk[6].processed, null);
 // manpower part shows while freight is missing (Nov has no LR file); the total is missing, never manpower alone
 const sd = scenarioDelta([{ asIsCost: 1000, cost: 600 }, { asIsCost: 500, cost: 700 }], [null], 100);
 assert.equal(sd.deltaManpower, 200);

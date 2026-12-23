@@ -26,14 +26,15 @@ export interface FunctionView { fn: FnKey; site: FnSite; mode: FnMode; points: P
   prepack: string[];
   /** What explains the gap: event notes and ad-hoc work outside BAU (justification workbook) in the window, and for B2B the shared team's pattern. */
   explain: { notes: { month: string; site: string; note: string }[]; adhoc: AdhocRow[]; sharedTeam: string | null };
-  scenario: { points: Point[]; needed: Needed[];
+  /** B2B Retail: store orders on the shift that dispatched them against the shift their rulebook slot falls on; null until those days are loaded */
+  scenario: { needed: Needed[]; weekdays: { key: string; placed: number | null; processed: number | null; rulebook: number | null }[];
     /** saving parts over the same periods (+ = less): staffing, cross-zone freight (null when a month lacks it, named in freightMissing); total only when both exist */
     deltaManpower: number | null; manpowerPerUnit: number | null; deltaFreight: number | null; freightMissing: string | null; deltaRupees: number | null; deltaPerUnit: number | null } | null }
 /** One ad-hoc task: ₹ = man-days × the month's salary ÷ 23; covers = its share of that site-month's gap left after volume and plan
  *  (output per head + ad-hoc), % — null when the month has no gap to set it against. */
 export interface AdhocRow { month: string; site: string; task: string; dates: string | null; manDays: number; rupees: number | null; covers: number | null; note: string | null }
-/** Heads (and their ₹, costed as ideal) needed for the actual store orders' peak, as placed and on rulebook days; one per point key. */
-export interface Needed { key: string; asIsHeads: number | null; asIsCost: number | null; heads: number | null; cost: number | null }
+/** Heads (and their ₹, costed as ideal) needed for the store orders' peak, as processed and on rulebook days, with the units of both and the units placed; one per point key. */
+export interface Needed { key: string; placed: number | null; processed: number | null; rulebook: number | null; asIsHeads: number | null; asIsCost: number | null; heads: number | null; cost: number | null }
 
 /** Per function: Processing's streams (heads, ₹ and month units tie to AOP › Processing) and the stage that counts as processed. */
 type Stage = { streams: string[]; event: string };

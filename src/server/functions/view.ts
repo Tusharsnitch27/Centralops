@@ -9,7 +9,7 @@ import { activeIpps as activeIppsRaw } from "../wcm/daily";
 import { courierOf } from "../wcm/dayCost";
 import { passShare } from "../aop/processingMath";
 import type { Wh } from "../aop/processingTypes";
-import { courierSplit, daysIn, projectedStaff, retimeOrders, scenarioDelta, spans, windowGap, toDayPoints, toMonthPoints, unitShare, type Actuals, type ByMonth } from "./aggregate";
+import { courierSplit, daysIn, projectedStaff, scenarioDelta, spans, windowGap, toDayPoints, toMonthPoints, unitShare, weekdayAverages, type Actuals, type ByMonth } from "./aggregate";
 import { unitsPerHead } from "./math";
 import { crewOf } from "./teams";
 import { availabilityOn } from "./planMath";
@@ -236,14 +236,12 @@ const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: 
   // B2B Retail: "Rulebook followed" (store orders on their rulebook days; ideal stays on the plan) and cross-zone freight
   let scenario: FunctionView["scenario"] = null, logisticsGap: GapPart[] | null = fn === "b2c_shopify" ? logistics?.parts ?? null : null;
   if (retail) {
-    const [orders, cz] = retail, rb = retimeOrders(orders, monthStart(from), rowsTo);
-    const moved = new Map(rb.map((r) => [`${r.site}|${r.day}`, r.received]));
-    const retimed = rows.map((r) => ({ ...r, received: moved.get(`${r.site}|${r.day}`) ?? (r.received == null ? null : 0) }));
-    // heads needed for the actual orders = ideal maths on the order peak (as placed vs re-timed)
-    const asIs = pointsOf(mode, rows.map((r) => ({ ...r, projected: r.received })), n, from, to);
-    const reNeed = pointsOf(mode, retimed.map((r) => ({ ...r, projected: r.received })), n, from, to);
-    // sized as a plan is: the orders' planned day (average + half the gap to the peak) ÷ units per head
-    const needed = reNeed.map((p, i) => ({ key: p.key, asIsHeads: asIs[i]!.planHeads, asIsCost: asIs[i]!.planCost, heads: p.planHeads, cost: p.planCost }));
+    const [{ orders, last }, cz] = retail, by = new Map(orders.map((o) => [`${o.site}|${o.day}`, o]));
+    // the same orders on the shift that dispatched them and on their rulebook shift; days after the last dispatch loaded are unknown on both sides
+    const on = (f: "placed" | "processed" | "rulebook") => pointsOf(mode, rows.map((r) => { const v = last && r.day <= last ? by.get(`${r.site}|${r.day}`)?.[f] ?? 0 : null; return { ...r, received: v, projected: v }; }), n, from, to);
+    const placed = on("placed"), asIs = on("processed"), reNeed = on("rulebook");
+    // sized as a plan is: the planned day (average + half the gap to the peak) ÷ units per head
+    const needed = reNeed.map((p, i) => ({ key: p.key, placed: placed[i]!.received, processed: asIs[i]!.received, rulebook: p.received, asIsHeads: asIs[i]!.planHeads, asIsCost: asIs[i]!.planCost, heads: p.planHeads, cost: p.planCost }));
     const paired = reNeed.map((p, i) => [asIs[i]!, p] as const).filter(([a, b]) => a.planCost != null && b.planCost != null);
     // cross-zone ₹ over the same periods: whole paired months (month view), or each month's ₹ shared by the window's processed units (day view)
     const pm = [...new Set(paired.map(([a]) => mk(a.key)))];
@@ -256,23 +254,23 @@ const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: 
     });
     const czNull = pm.filter((_, i) => czParts[i] == null), freightMissing = czNull.length ? spans(czNull.map((m) => `${sites[0]}|${m}`), [sites[0]!]) : null;
     const d = scenarioDelta(paired.map(([a, b]) => ({ asIsCost: a.planCost!, cost: b.planCost! })), czParts, units);
-    scenario = { points: pointsOf(mode, retimed, n, from, to), needed, ...d, freightMissing };
+    const days = [...new Set(win.map((r) => r.day))].filter((d) => last && d <= last);
+    scenario = last ? { needed, weekdays: weekdayAverages(orders, days), ...d, freightMissing } : null;
     logisticsGap = [
       { cause: "cross_zone", rupees: d.deltaFreight, note: "North to South, South to North and the dearer route to East or West. Negative amounts mean lower freight." },
     ];
     const out = reNeed.filter((p, i) => p.planCost == null || asIs[i]!.planCost == null).map((p) => p.key);
-    if (!paired.length) grey.push("The rulebook scenario is blank: no period here has store orders with a norm and salary.");
+    if (!paired.length) grey.push(`The rulebook scenario is blank: ${last ? "no period here has store orders with a norm and salary" : "dispatch days load with the next store order refresh"}.`);
     else if (out.length) grey.push(`The rulebook scenario leaves out ${mode === "day" ? `${out.length} days` : spans(out.flatMap((k) => sites.map((s) => `${s}|${k}`)), sites)} with no store orders, norm or salary.`);
     if (cz.unpriced.length) grey.push(`Cross-zone freight leaves out ${cz.unpriced.join(", ")}, which have no rate in the LR file.`);
     if (cz.unmappedUnits) grey.push(`${n0(cz.unmappedUnits)} units went to stores with no zone (no spine match and no override); they are left out of the freight gap.`);
     if (cz.eastWest.unpriced.length) grey.push(`East / West freight leaves out ${cz.eastWest.unpriced.join(", ")}, where only one warehouse shipped that month.`);
     grey.push("East / West stores have no home warehouse: the expected one is whichever warehouse's lane cost less per unit that month. Warehouse transfers, HQ and marketplace loads are left out.");
     if (freightMissing) grey.push(`The rulebook scenario's freight part and total are blank: there is no cross-zone freight for ${freightMissing}.`);
-    const unjudged = orders.filter((o) => o.sla == null && o.day >= from && o.day <= to).reduce((a, o) => a + o.qty, 0);
-    if (unjudged) grey.push(`${n0(unjudged)} store-order units have no rulebook placement flag, so the rulebook scenario leaves them on their day and "Ordered in rulebook window" leaves them out.`);
+    if (last) grey.push("Rulebook followed puts each order on the shift of its store's handover slot, after the first cutoff on or after the day it was placed. New stores, quick commerce and stores the rulebook doesn't list have no slot, so they stay on the day they were processed.");
     if (mode === "day") grey.push("Cross-zone freight uses each month’s share of units processed on the days compared.");
     const lm = (x: number) => `${inr(Math.abs(x))} ${x >= 0 ? "less" : "more"}`;
-    if (d.deltaManpower != null) summary.splice(3, 0, `A team sized to the store-order peak would cost ${lm(d.deltaManpower)} if stores ordered on their rulebook days${d.manpowerPerUnit == null ? "" : ` (₹${Math.abs(d.manpowerPerUnit).toFixed(2)} per unit)`}${d.deltaFreight == null ? "" : `; using the preferred warehouse would cost ${lm(d.deltaFreight)} in freight`}.`);
+    if (d.deltaManpower != null) summary.splice(3, 0, `A team sized to the store-order peak would cost ${lm(d.deltaManpower)} if store orders were processed on their rulebook days${d.manpowerPerUnit == null ? "" : ` (₹${Math.abs(d.manpowerPerUnit).toFixed(2)} per unit)`}${d.deltaFreight == null ? "" : `; using the preferred warehouse would cost ${lm(d.deltaFreight)} in freight`}.`);
   }
   // what explains the gap: each ad-hoc task's ₹ against its site-month's gap left after plan and volume (output per head + ad-hoc)
   const seg = new Map(segs.map((x) => [x.key, x.parts]));

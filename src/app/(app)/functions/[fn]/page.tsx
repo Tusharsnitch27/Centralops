@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FunctionsHeader } from "@/components/functions/FunctionsHeader";
-import { FunctionPanel, type FnChartPoint } from "@/components/aop/functions/FunctionChart";
+import { FunctionPanel, RulebookPanel, type FnChartPoint, type RulebookPoint } from "@/components/aop/functions/FunctionChart";
 import { n0, Section } from "@/components/aop/processing/bits";
 import { entitledUser } from "@/server/auth/grants";
 import { NoAccess } from "@/components/ui";
@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<{ fn: strin
   const fn = fnOfSlug(slug);
   return { title: fn ? `Cost Control · ${FN[fn].label}` : "Cost Control" };
 }
-const RECEIVED: Record<FnKey, string> = { inwards: "Received", b2c_shopify: "Orders", b2c_marketplace: "Orders", b2b_retail: "Store orders", b2b_marketplace: "Orders", b2c_returns: "Returns received (packets)", b2b_returns: "Received" };
+const RECEIVED: Record<FnKey, string> = { inwards: "Received", b2c_shopify: "Orders", b2c_marketplace: "Orders", b2b_retail: "Store orders placed", b2b_marketplace: "Orders", b2c_returns: "Returns received (packets)", b2b_returns: "Received" };
 const OVERLAY: Partial<Record<FnKey, string>> = { b2c_shopify: "Within SLA", b2c_marketplace: "Within SLA", b2b_retail: "Ordered in rulebook window" };
 
 /** Functions › one function: team cost against the staff cost of the projected volume (tiles, trend, who answers for the difference), then what explains it,
@@ -72,11 +72,11 @@ export default async function FunctionPage({ params, searchParams }: { params: P
   const href = (o: { scenario?: string }) => fnHref(fn, { ...q, ...o });
 
   const label = (key: string) => (mode === "day" ? fmtDate(key) : fmtMonth(key));
-  const moved = rulebook && view.scenario ? new Map(view.scenario.points.map((p) => [p.key, p.received])) : null;
-  const need = rulebook && view.scenario ? new Map(view.scenario.needed.map((x) => [x.key, x])) : null;
-  const data: FnChartPoint[] = view.points.map((p) => ({ label: label(p.key), projected: p.projected, received: moved ? moved.get(p.key) ?? null : p.received,
-    processed: p.processed, issues: p.issues, idealHeads: p.idealHeads, actualHeads: p.actualHeads, costPerUnit: p.costPerUnit, idealCostPerUnit: p.idealCostPerUnit, overlay: p.overlay, roster: p.roster, planCost: p.planCost, actualCost: p.actualCost, planHeads: p.planHeads, planCostPerUnit: p.planCostPerUnit,
-    ...(need ? { neededAsIs: need.get(p.key)?.asIsHeads ?? null, neededRulebook: need.get(p.key)?.heads ?? null, asPlaced: p.received } : {}) }));
+  const sc = rulebook ? view.scenario : null;
+  const data: FnChartPoint[] = view.points.map((p) => ({ label: label(p.key), projected: p.projected, received: p.received,
+    processed: p.processed, issues: p.issues, idealHeads: p.idealHeads, actualHeads: p.actualHeads, costPerUnit: p.costPerUnit, idealCostPerUnit: p.idealCostPerUnit, overlay: p.overlay, roster: p.roster, planCost: p.planCost, actualCost: p.actualCost, planHeads: p.planHeads, planCostPerUnit: p.planCostPerUnit }));
+  // months hold the same orders either way, so the month view compares weekdays
+  const days: RulebookPoint[] | null = sc && (mode === "day" ? sc.needed.map((x) => ({ ...x, label: label(x.key) })) : sc.weekdays.map((x) => ({ ...x, label: x.key.slice(0, 3) })));
 
   return (
     <div className="animate-fade-in">
@@ -86,8 +86,8 @@ export default async function FunctionPage({ params, searchParams }: { params: P
       <OwnerCosts daily={daily} functions={[fn]} q={q} retail={fn === "b2b_retail" ? view : null}
         shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={
           <section aria-label="Trend" className="card mb-3 px-4 py-3">
-            <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day"
-              received={moved ? "Store orders on rulebook days" : RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} />
+            {days ? <RulebookPanel data={days} average={mode !== "day"} /> : <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day"
+              received={RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} />}
             {fn === "b2b_retail" && view.scenario && (
               <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-[12.5px]">
                 <div className="seg" role="group" aria-label="Rulebook scenario">
@@ -113,14 +113,14 @@ export default async function FunctionPage({ params, searchParams }: { params: P
 
 /** As is vs rulebook followed: the most heads the store orders needed in any period, and ₹ summed over periods with both figures. */
 function Scenario({ s }: { s: NonNullable<Awaited<ReturnType<typeof functionView>>["scenario"]> }) {
-  // heads: the as-placed peak period and the rulebook-days heads of that same period; ₹ summed over periods with both
+  // heads: the as-processed peak period and the rulebook-days heads of that same period; ₹ summed over periods with both
   const peak = s.needed.filter((x) => x.asIsHeads != null).reduce<(typeof s.needed)[number] | null>((a, x) => (a && a.asIsHeads! >= x.asIsHeads! ? a : x), null);
   const both = s.needed.filter((x) => x.asIsCost != null && x.cost != null);
   const asIs = both.length ? both.reduce((a, x) => a + x.asIsCost!, 0) : null, rb = both.length ? both.reduce((a, x) => a + x.cost!, 0) : null;
   const lm = (x: number) => `${inr(Math.abs(x))} ${x >= 0 ? "less" : "more"}`;
   return (
     <span className="tabular text-ink-2">
-      People for store orders, as placed: {hc(peak?.asIsHeads)}{peak ? ` in ${fmtMonth(peak.key)}` : ""}, {inr(asIs)}. On rulebook days: {hc(peak?.heads)}, {inr(rb)}
+      People for store orders, as processed: {hc(peak?.asIsHeads)}{peak ? ` in ${fmtMonth(peak.key)}` : ""}, {inr(asIs)}. On rulebook days: {hc(peak?.heads)}, {inr(rb)}
       <span className="block">
         Sized to the peak: {s.deltaManpower == null ? "—" : `${lm(s.deltaManpower)}${s.manpowerPerUnit == null ? "" : ` (₹${Math.abs(s.manpowerPerUnit).toFixed(2)} per unit)`}`}
         {" · "}Cross-zone freight: {s.deltaFreight != null ? lm(s.deltaFreight) : s.freightMissing ? `not available for ${s.freightMissing}` : "—"}
