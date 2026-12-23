@@ -7,6 +7,15 @@ CREATE TABLE ailabs_sessions (
   checked_at double precision NOT NULL,
   fail_since double precision
 );
+CREATE TABLE access_requests (
+  email text PRIMARY KEY,
+  name text NOT NULL,
+  status text NOT NULL DEFAULT 'new',
+  requested_at timestamptz,
+  decided_by text,
+  token text,
+  token_until double precision
+);
 CREATE TABLE signin_log (
   id bigserial PRIMARY KEY,
   at timestamptz NOT NULL DEFAULT now(),

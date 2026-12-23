@@ -7,13 +7,14 @@ import { ACTIVITY_SQL, sql } from "./ailabs-db";
 
 export const AILABS = "https://ailabs.snitch-workflow.com";
 export const APP_ID = "centralops"; // exactly as in AI Labs' tile list
-const APP_NAME = "Central Ops";
+export const SITE = "https://centralops.snitch-workflow.com";
+export const APP_NAME = "Central Ops";
 const PATH = "/auth/ailabs";
 const SID_RE = /^[A-Za-z0-9_-]{16,128}$/;
 const CHECK_EVERY_S = 60, GRACE_S = 300, SESSION_S = 12 * 3600;
 const nowS = () => Date.now() / 1000;
-/** ACCESS_OWNER: name and email of whoever grants access in this app's own user screen. */
-const noAccess = () => `You don't have access to ${APP_NAME} yet. Ask ${process.env.ACCESS_OWNER?.trim() || "the app's admin"} for access.`;
+/** ACCESS_OWNER: name and email of whoever decides on access; requests are emailed to them. */
+export const owner = () => process.env.ACCESS_OWNER?.trim() || "the app's admin";
 
 export type Who = { email: string; name: string; sid: string; until: number };
 
@@ -32,19 +33,36 @@ const flowCookie = (name: string, value: string, age: number) => `${name}=${valu
 const pack = (v: string) => Buffer.from(v).toString("base64url");
 const unpack = (v: string) => Buffer.from(v, "base64url").toString("utf8");
 
-function reply(status: number, headers: Record<string, string>, cookies: string[], body: string | null = null) {
+export function reply(status: number, headers: Record<string, string>, cookies: string[], body: string | null = null) {
   const h = new Headers({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", ...headers });
   for (const c of cookies) h.append("Set-Cookie", c);
   return new Response(body, { status, headers: h });
 }
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The one plain page for "no access", a refusal, or AI Labs being down. Nothing of the app is on it. */
-function plain(status: number, msg: string, next?: string) {
+export function plain(status: number, msg: string, next?: string, extra = "") {
   const again = next === undefined ? "" : `<p><a href="${esc(`${PATH}/start?next=${encodeURIComponent(next)}`)}">Try again</a></p>`;
   return reply(status, { "Content-Type": "text/html; charset=utf-8" }, [flowCookie("ailabs_state", "", 0), flowCookie("ailabs_next", "", 0)],
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(APP_NAME)}</title>` +
-    `<body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem"><p>${esc(msg)}</p>${again}</body></html>`);
+    `<body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem"><p>${esc(msg)}</p>${again}${extra}</body></html>`);
+}
+
+/** No access: the owner's name and a button that asks them. The cookie says who is asking; the page itself carries nothing. */
+async function noAccess(who: Who): Promise<Response> {
+  const token = randomBytes(32).toString("base64url");
+  const [r] = await sql<{ status: string; recent: boolean }>(
+    `INSERT INTO access_requests (email, name, token, token_until) VALUES ($1, $2, $3, $4::float8)
+     ON CONFLICT (email) DO UPDATE SET name = excluded.name, token = excluded.token, token_until = excluded.token_until
+     RETURNING status, coalesce(requested_at > now() - interval '24 hours', false) AS recent`,
+    [who.email, who.name || who.email, fingerprint(token), nowS() + 900]);
+  if (r.recent && r.status === "pending") return plain(403, `You don't have access to ${APP_NAME} yet. Your request is waiting for ${owner()}.`);
+  if (r.recent && r.status === "declined") return plain(403, `Your request for access to ${APP_NAME} was declined. If you need it, speak to ${owner()}.`);
+  const page = plain(403, `You don't have access to ${APP_NAME} yet. Ask ${owner()} for access.`, undefined,
+    `<form method="post" action="${PATH}/request"><button style="font:inherit;min-height:44px;padding:0 1.25rem">Request access</button></form>`);
+  page.headers.set("Referrer-Policy", "same-origin"); // with no-referrer the browser hides the form's origin
+  page.headers.append("Set-Cookie", `ailabs_ask=${token}; Path=${PATH}; Max-Age=900; HttpOnly; Secure; SameSite=Lax`);
+  return page;
 }
 
 // ---------- GET /auth/ailabs/start ----------
@@ -105,7 +123,7 @@ export async function finishSignin(req: Request, admit: (who: Who) => Promise<st
   const session = await admit(who);
   if (!session) {
     await logSignin(who.email, "AI Labs sign-in refused: no access");
-    return plain(403, noAccess());
+    return noAccess(who);
   }
   const now = nowS();
   await sql("DELETE FROM ailabs_sessions WHERE until < $1::float8", [now]);
@@ -164,11 +182,16 @@ async function checkSession(sid: string): Promise<boolean> {
 
 export const endAilabsSession = (sid: string) => sql("DELETE FROM ailabs_sessions WHERE sid = $1", [sid]);
 
-/** Sign out: end this app's session, then the one AI Labs session. `sid` comes from the server's own session, never from the browser's word. */
-export async function signOut(req: Request, sid: string | undefined, clear: string[], ownDoor = "/login"): Promise<Response> {
+/** A form post from this site's own pages. */
+export function sameSite(req: Request): boolean {
   const origin = req.headers.get("origin");
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  if (!origin || !URL.canParse(origin) || new URL(origin).host !== host) return new Response("Forbidden", { status: 403 });
+  return !!origin && URL.canParse(origin) && new URL(origin).host === host;
+}
+
+/** Sign out: end this app's session, then the one AI Labs session. `sid` comes from the server's own session, never from the browser's word. */
+export async function signOut(req: Request, sid: string | undefined, clear: string[], ownDoor = "/login"): Promise<Response> {
+  if (!sameSite(req)) return new Response("Forbidden", { status: 403 });
   if (sid) await endAilabsSession(sid);
   return reply(303, { Location: sid ? `${AILABS}/auth/signout` : ownDoor }, clear);
 }
