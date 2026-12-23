@@ -53,7 +53,7 @@ export function FunctionsHeader({ active, q, title, subtitle, owner, detail }: {
 /** Day view range: quick ranges, or any from–to (native date inputs, a plain GET form). */
 function Range({ fn, q, href, path }: { path: string; href: (query: FnQuery) => string; fn: FnKey | null; q: FnQuery }) {
   const r = dayRange(q.from, q.to), presets = rangePresets();
-  const hidden = { site: q.site !== "Both" ? q.site : undefined, cycle: q.cycle, dod: fn == null && q.dod !== "cost" ? q.dod : undefined, scenario: fn === "b2b_retail" ? q.scenario : undefined };
+  const hidden = { site: q.site !== "Both" ? q.site : undefined, cycle: q.cycle, dod: fn == null && q.dod !== "cost" ? q.dod : undefined };
   return (
     <>
       <div className="seg" role="group" aria-label="Date range">

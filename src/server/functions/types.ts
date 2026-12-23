@@ -26,15 +26,15 @@ export interface FunctionView { fn: FnKey; site: FnSite; mode: FnMode; points: P
   prepack: string[];
   /** What explains the gap: event notes and ad-hoc work outside BAU (justification workbook) in the window, and for B2B the shared team's pattern. */
   explain: { notes: { month: string; site: string; note: string }[]; adhoc: AdhocRow[]; sharedTeam: string | null };
-  /** B2B Retail: store orders on the shift that dispatched them against the shift their rulebook slot falls on; null until those days are loaded */
-  scenario: { needed: Needed[]; weekdays: { key: string; placed: number | null; processed: number | null; rulebook: number | null }[];
-    /** saving parts over the same periods (+ = less): staffing, cross-zone freight (null when a month lacks it, named in freightMissing); total only when both exist */
-    deltaManpower: number | null; manpowerPerUnit: number | null; deltaFreight: number | null; freightMissing: string | null; deltaRupees: number | null; deltaPerUnit: number | null } | null }
+  /** B2B Retail: cross-zone freight over the window (+ = extra paid); null when a month lacks a bill, named in missing */
+  crossZone: { rupees: number | null; missing: string | null } | null }
+/** One month's carrier cost for each unit sent out (freight.ts). total = the parts added up; perRto / perReturn = ₹ for each unit that came back; from = the billed month whose rates stand in. */
+export interface FreightMonth { month: string; fwd: number | null; rto: number | null; ret: number | null; total: number | null; billed: number | null; perRto: number | null; perReturn: number | null; from: string | null }
+/** ret = what return charges are called, null when the function has none; rto = RTO is billed apart */
+export interface Freight { unit: "item" | "AWB"; ret: string | null; rto: boolean; months: FreightMonth[]; latest: FreightMonth | null; prior: FreightMonth | null; notes: string[] }
 /** One ad-hoc task: ₹ = man-days × the month's salary ÷ 23; covers = its share of that site-month's gap left after volume and plan
  *  (output per head + ad-hoc), % — null when the month has no gap to set it against. */
 export interface AdhocRow { month: string; site: string; task: string; dates: string | null; manDays: number; rupees: number | null; covers: number | null; note: string | null }
-/** Heads (and their ₹, costed as ideal) needed for the store orders' peak, as processed and on rulebook days, with the units of both and the units placed; one per point key. */
-export interface Needed { key: string; placed: number | null; processed: number | null; rulebook: number | null; asIsHeads: number | null; asIsCost: number | null; heads: number | null; cost: number | null }
 
 /** Per function: Processing's streams (heads, ₹ and month units tie to AOP › Processing) and the stage that counts as processed. */
 type Stage = { streams: string[]; event: string };

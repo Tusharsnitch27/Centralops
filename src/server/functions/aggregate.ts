@@ -43,31 +43,10 @@ export function rulebookSlot(orderTs: string, rule: StoreRule | null | undefined
   return { on, sla: before < 0 ? "BREACHED" : before <= window ? "WITHIN_SLA" : before <= 4320 ? "EARLY_CREATION" : "BREACHED" };
 }
 
-/** Store orders of one day × site: units placed that day, units dispatched by that day's shift, and units whose rulebook slot is that day. */
-export interface StoreOrders { day: string; site: "South" | "North"; placed: number; processed: number; rulebook: number }
-/** Average units for each weekday over the days given (sites added up), Monday first. */
-export function weekdayAverages(rows: StoreOrders[], days: string[]) {
-  return [1, 2, 3, 4, 5, 6, 0].map((i) => {
-    const ds = new Set(days.filter((d) => weekdayOf(d) === DAYS[i])), mine = rows.filter((r) => ds.has(r.day));
-    const avg = (f: (r: StoreOrders) => number) => (ds.size ? mine.reduce((a, r) => a + f(r), 0) / ds.size : null);
-    return { key: DAYS[i]!, placed: avg((r) => r.placed), processed: avg((r) => r.processed), rulebook: avg((r) => r.rulebook) };
-  });
-}
-
 /** Store orders placed in the rulebook window (rulebookSlot), % of the units judged (WITHIN ÷ flagged units); no-rule (null) units are not judged. */
 export function placementShare(rows: { sla: string | null; qty: number }[]) {
   const judged = rows.filter((r) => r.sla != null).reduce((a, r) => a + r.qty, 0), within = rows.filter((r) => r.sla === "WITHIN_SLA").reduce((a, r) => a + r.qty, 0);
   return judged ? { overlay: (100 * within) / judged, overlayBase: judged } : { overlay: null, overlayBase: null };
-}
-
-/** The scenario's saving in two parts over the same periods: staffing = Σ(as processed − rulebook) heads' ₹ over periods with both; freight =
- *  Σ cross-zone ₹ of those periods (null when any is missing). Total and per unit only when both parts exist. */
-export function scenarioDelta(pairs: { asIsCost: number; cost: number }[], freight: (number | null)[], units: number | null) {
-  const deltaManpower = pairs.length ? pairs.reduce((a, p) => a + p.asIsCost - p.cost, 0) : null;
-  const deltaFreight = freight.length && freight.every((x) => x != null) ? freight.reduce<number>((a, x) => a + x!, 0) : null;
-  const deltaRupees = deltaManpower == null || deltaFreight == null ? null : deltaManpower + deltaFreight;
-  const per = (x: number | null) => (x == null || !units ? null : x / units);
-  return { deltaManpower, deltaFreight, deltaRupees, manpowerPerUnit: per(deltaManpower), deltaPerUnit: per(deltaRupees) };
 }
 
 /** A month's ₹ shared to part of the month by units: ₹ × window units ÷ month units; null when either is unknown or the month has none. */

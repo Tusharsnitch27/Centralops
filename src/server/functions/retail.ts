@@ -1,26 +1,14 @@
 import "server-only";
 import { q } from "../db";
 import { memo } from "../memo";
-import type { StoreOrders } from "./aggregate";
 import { dearerWh, zoneClass } from "./math";
 import type { FnSite } from "./types";
 
 /**
- * B2B Retail: the "Rulebook followed" scenario (store orders on the shift their rulebook slot falls on) and cross-zone freight from the LR file.
+ * B2B Retail: cross-zone freight from the LR file.
  * Stores match on upper(trim(store)); missing is null, never 0.
  */
 const sitesOf = (site: FnSite) => (site === "Both" ? ["South", "North"] : [site]);
-
-/** Store orders per day × site: placed, dispatched by that shift, and due on that shift by the rulebook. An order with no rule stays on the shift that did it. [] until a pull has filled the days. */
-async function rulebookScenarioRaw(site: FnSite, from: string, to: string): Promise<{ orders: StoreOrders[]; last: string | null }> {
-  const [orders, [end]] = await Promise.all([q<StoreOrders>(
-    `select x.day::text as day, o.site, coalesce(sum(o.quantity) filter (where x.kind = 'placed'), 0)::float8 as placed, coalesce(sum(o.quantity) filter (where x.kind = 'processed'), 0)::float8 as processed,
-       coalesce(sum(o.quantity) filter (where x.kind = 'rulebook'), 0)::float8 as rulebook
-     from fn_retail_order o cross join lateral (values ('placed', o.order_date), ('processed', o.processed_on), ('rulebook', coalesce(o.rulebook_on, o.processed_on))) x(kind, day)
-     where x.day between $1::date and $2::date and o.site = any($3::text[]) group by 1, 2`, [from, to, sitesOf(site)]),
-    q<{ last: string | null }>(`select max(processed_on)::text as last from fn_retail_order`)]);
-  return { orders: end?.last ? orders : [], last: end?.last ?? null };
-}
 
 /** Store orders sent by a carrier with a billed charge: the LRs whose ₹ per item can be compared between sites (openings, own vehicle and unpriced LRs can't). */
 export const RETAIL_LR = "b.purpose in ('Retail fresh allocation', 'Retail replenishment') and b.mode <> 'Own vehicle' and b.share > 0 and b.items > 0";
@@ -74,4 +62,3 @@ async function crossZoneRaw(site: FnSite, months: string[]) {
   return { crossUnits, unmappedUnits, rupees, unpriced, byMonth, eastWest };
 }
 export const crossZone = memo(crossZoneRaw);
-export const rulebookScenario = memo(rulebookScenarioRaw);

@@ -95,11 +95,11 @@ export function FunctionRules({ fn, pointers }: { fn: FnKey; pointers: Pointers 
     inwards: ["Receipts come from WAM. Where WAM has no inward for a site and day, the PO quantity received is used, dated by the PO’s last update, and issues are unknown for that day.",
       "Issue coverage is incomplete, so held receipts can be understated. The rest stays in “Staff above plan”."],
     b2b_retail: ["North to South and South to North always count as cross-zone freight. For East and West the two warehouses’ freight per unit is compared for the month and only the dearer one counts.",
-      "Rulebook followed compares the same store orders on two days: the shift that dispatched them, and the shift their store’s handover slot falls on. Orders placed are shown only for reference, because Friday orders are planned for Saturday, Sunday and Monday.",
-      "A shift runs from 8 AM to 8 AM, so a dispatch at 3 AM and a 5 AM handover both count for the day before. An order’s slot follows the first cutoff on or after the day it was placed.",
+      "Logistics cost per item is what carriers billed for fresh allocation and replenishment, plus store return pickups, ÷ items sent. New store, quick commerce and accessories freight is in Logistics.",
       "Ordered in rulebook window: placed by the cutoff, and either on or after the rulebook’s order day or within 48 hours of the cutoff.",
       "By order type: staff and cost are split by each type’s share of items, not measured by type."],
-    b2c_shopify: ["Courier cost is all billed pre-tax charges ÷ forward AWBs. Each shipment is compared at its own month’s rate with that courier’s July to September average."],
+    b2c_shopify: ["Logistics cost per AWB is all billed forward, RTO and customer return charges ÷ forward AWBs, so the three parts add up.", "Courier cost is all billed pre-tax charges ÷ forward AWBs. Each shipment is compared at its own month’s rate with that courier’s July to September average."],
+    b2b_marketplace: ["Logistics cost per item is billed forward and RTO charges ÷ items dispatched. Charges with no direction on the bill are in Logistics but not here."],
     b2b_returns: ["The current SLA is 2 days from receiving to processed. It is not being changed."],
   };
   return <List title="This function">

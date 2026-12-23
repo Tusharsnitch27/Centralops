@@ -260,26 +260,7 @@ close(fb.idealCostPerUnit, 10);
 close(s1.idealCostPerUnit, 10);
 console.log("functions same-days per-unit OK");
 
-// Rulebook followed: weekday averages count each weekday's days, sites added up; a weekday not in the window is unknown, a day without work is 0
-import { weekdayAverages, scenarioDelta, placementShare } from "../src/server/functions/aggregate.ts";
-const wk = weekdayAverages([{ day: "2026-11-02", site: "South", placed: 5, processed: 10, rulebook: 4 }, { day: "2026-11-02", site: "North", placed: 1, processed: 20, rulebook: 6 }, { day: "2026-11-30", site: "South", placed: 99, processed: 99, rulebook: 99 }],
-  ["2026-11-02", "2026-11-03", "2026-11-09"]);
-assert.deepEqual(wk[0], { key: "Monday", placed: 3, processed: 15, rulebook: 5 });
-assert.deepEqual(wk[1], { key: "Tuesday", placed: 0, processed: 0, rulebook: 0 });
-assert.equal(wk[6].processed, null);
-// manpower part shows while freight is missing (Nov has no LR file); the total is missing, never manpower alone
-const sd = scenarioDelta([{ asIsCost: 1000, cost: 600 }, { asIsCost: 500, cost: 700 }], [null], 100);
-assert.equal(sd.deltaManpower, 200);
-assert.equal(sd.manpowerPerUnit, 2);
-assert.equal(sd.deltaFreight, null);
-assert.equal(sd.deltaRupees, null);
-assert.equal(sd.deltaPerUnit, null);
-const sd2 = scenarioDelta([{ asIsCost: 1000, cost: 600 }], [50, 30], 100);
-assert.equal(sd2.deltaFreight, 80);
-assert.equal(sd2.deltaRupees, 480);
-assert.equal(sd2.deltaPerUnit, 4.8);
-assert.equal(scenarioDelta([], [], 100).deltaManpower, null);
-assert.equal(scenarioDelta([{ asIsCost: 1000, cost: 600 }], [5], null).manpowerPerUnit, null);
+import { placementShare } from "../src/server/functions/aggregate.ts";
 // "Ordered in rulebook window": within ÷ units judged; no-rule (null) units are out of the denominator
 assert.deepEqual(placementShare([{ sla: "WITHIN_SLA", qty: 20 }, { sla: "BREACHED", qty: 60 }, { sla: "EARLY_CREATION", qty: 20 }, { sla: null, qty: 100 }]), { overlay: 20, overlayBase: 100 }); // early (48–72 h) is outside the window
 assert.deepEqual(placementShare([{ sla: null, qty: 100 }]), { overlay: null, overlayBase: null });
