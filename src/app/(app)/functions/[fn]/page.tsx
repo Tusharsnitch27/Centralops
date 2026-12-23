@@ -78,26 +78,29 @@ export default async function FunctionPage({ params, searchParams }: { params: P
     processed: p.processed, issues: p.issues, idealHeads: p.idealHeads, actualHeads: p.actualHeads, costPerUnit: p.costPerUnit, idealCostPerUnit: p.idealCostPerUnit, overlay: p.overlay, roster: p.roster, planCost: p.planCost, actualCost: p.actualCost, planHeads: p.planHeads, planCostPerUnit: p.planCostPerUnit,
     lgFwd: f?.fwd, lgRto: f?.rto, lgRet: f?.ret, lgTotal: f?.total, lgFrom: f?.from ? fmtMonth(f.from) : null }; });
 
+  const sla = <Section open title="SLA and team size" sub="What is measured now, and the team a different SLA would need"><SlaTable fn={fn} p={view.pointers} />
+          {view.prepack.map((x) => <p key={x} className="px-4 pb-2.5 text-[12.5px] text-ink-2">Pre-packs: {x}</p>)}</Section>;
+
   return (
     <div className="animate-fade-in">
       <FunctionsHeader active={fn} q={q} title={FN[fn].label}
         subtitle={mode === "day" ? `${fmtDate(win.from)} to ${fmtDate(win.to)}` : "Financial year to date"} />
 
       <nav aria-label="On this page" className="sticky top-14 z-20 -mx-1 mb-3 flex flex-wrap gap-1.5 bg-canvas px-1 py-2 text-[12.5px]">
-        {[...(freight ? [["logistics", "Logistics cost"]] : []), ["trend", "Trend"], ...(fn === "b2b_retail" ? [["freight", "Store freight"]] : []), ["causes", "Who answers"], ["sla", "SLA and details"]].map(([id, name]) => <a key={id} href={`#${id}`} className="rounded-full border border-line bg-surface px-3 py-1 text-ink-2 transition-colors hover:border-ink-3 hover:text-ink">{name}</a>)}
+        {(fn === "b2b_retail" ? [["trend", "Trend"], ["freight", "Store freight"], ["sla", "SLA and team size"], ["causes", "Who answers"]]
+          : [...(freight ? [["logistics", "Logistics cost"]] : []), ["trend", "Trend"], ["causes", "Who answers"], ["sla", "SLA and details"]]).map(([id, name]) => <a key={id} href={`#${id}`} className="rounded-full border border-line bg-surface px-3 py-1 text-ink-2 transition-colors hover:border-ink-3 hover:text-ink">{name}</a>)}
       </nav>
       <OwnerCosts daily={daily} functions={[fn]} q={q} retail={fn === "b2b_retail" ? view : null}
-        shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={
-          <>{freight && <FreightStrip f={freight} fn={fn} />}
+        shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={(work) =>
+          <>{freight && fn !== "b2b_retail" && <FreightStrip f={freight} fn={fn} />}
           <section id="trend" aria-label="Trend" className="card mb-3 scroll-mt-28 px-4 py-3">
             <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day" received={RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} overlayOff={fn === "b2b_retail"} freight={freight} costChart={fn !== "b2b_retail"} />
           </section>
-          {fn === "b2b_retail" && <StoreFreight site={site} window={win.months} />}</>} />
+          {fn === "b2b_retail" ? <StoreFreight site={site} window={win.months}>{work}<div id="sla" className="mb-3 scroll-mt-28">{sla}</div></StoreFreight> : work}</>} />
 
-      <div id="sla" className="scroll-mt-28 space-y-3">
-        <Section open title="SLA and team size" sub="What is measured now, and the team a different SLA would need"><SlaTable fn={fn} p={view.pointers} />
-          {view.prepack.map((x) => <p key={x} className="px-4 pb-2.5 text-[12.5px] text-ink-2">Pre-packs: {x}</p>)}</Section>
-        {view.logisticsGap && <Section open={fn === "b2b_retail"} title="Freight difference" sub={`Freight only. Not part of staffing${view.crossZone?.missing ? `. No carrier bill for ${view.crossZone.missing}` : ""}`}><GapTable title="Cause" parts={view.logisticsGap} /></Section>}
+      <div id={fn === "b2b_retail" ? undefined : "sla"} className="scroll-mt-28 space-y-3">
+        {fn !== "b2b_retail" && sla}
+        {view.logisticsGap && fn !== "b2b_retail" && <Section title="Freight difference" sub={`Freight only. Not part of staffing${view.crossZone?.missing ? `. No carrier bill for ${view.crossZone.missing}` : ""}`}><GapTable title="Cause" parts={view.logisticsGap} /></Section>}
         {(view.explain.notes.length > 0 || view.explain.adhoc.length > 0 || view.explain.sharedTeam) && <Explain e={view.explain} />}
         {cats && <Categories c={cats} fn={fn} />}
         {otypes && <OrderTypes items={otypes} points={view.points} />}

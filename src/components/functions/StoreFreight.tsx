@@ -35,10 +35,10 @@ export function CrossZone({ lanes, months, period }: { lanes: Awaited<ReturnType
   );
 }
 
-/** B2B Retail's freight, moved here from Logistics: store orders month on month, then the billed months in the dates picked by purpose and across zones. */
-export async function StoreFreight({ site, window }: { site: LgSite; window: string[] }) {
+/** B2B Retail's freight, moved here from Logistics: store orders month on month, then the billed months in the dates picked by purpose and across zones. `children` sit between the two. */
+export async function StoreFreight({ site, window, children }: { site: LgSite; window: string[]; children?: ReactNode }) {
   const every = await lrGroups(), all = [...new Set(every.map((r) => r.month))].sort(), { months, before } = billedIn(window, all, addMonths);
-  if (!months.length) return null;
+  if (!months.length) return children;
   const lanes = await zoneLanes(months), now = fmtMonths(months), was = before.length ? fmtMonths(before) : "Before", scope = site === "Both" ? "Both sites" : site;
   const rows = every.filter((r) => (site === "Both" || r.site === site) && purposeOf(r)), sites = site === "Both" ? ["South", "North"] : [site];
   const inM = (ms: string[], p?: string) => rows.filter((r) => ms.includes(r.month) && (!p || purposeOf(r) === p)), cur = lrSum(inM(months));
@@ -50,6 +50,7 @@ export async function StoreFreight({ site, window }: { site: LgSite; window: str
     <section aria-label="Freight per item, store orders" className="card mb-3 px-4 py-3"><h2 className="font-semibold">Freight per item, store orders</h2>
       <p className="mb-2 mt-0.5 text-[12.5px] text-ink-3">Every billed month, {scope}. Fresh allocation and replenishment.{site !== "North" && ` South includes own vehicle at its running cost${gone.length ? `, except ${fmtMonths(gone)}` : ""}.`}</p>
       <LineTrend unit="rs" lines={sites} picked={fmtMonth(months.at(-1)!)} data={all.map((m) => ({ label: fmtMonth(m), v: Object.fromEntries(sites.map((s) => [s, lrSum(rows.filter((r) => r.month === m && r.site === s && ORDERS.includes(r.purpose))).rate])), note: `${inrFull(add(inM([m]).filter((r) => ORDERS.includes(r.purpose)), (r) => r.freight))} billed` }))} /></section>
+    {children}
     <section className="card mb-3"><div className="px-4 py-3"><h2 className="font-semibold">Store freight by purpose, {now}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">{scope}. Only what went to retail stores.</p></div>
       <Table label="Store freight by purpose" min={760} head={["Purpose", "LRs", "Items", "Billed", "Per item", was, "One-box LRs"]} rows={purposes.map((x) => line(x.p, x.a, x.b))} total={line("Total", cur, lrSum(inM(before)))} /></section>
     <CrossZone lanes={lanes} months={months} period={now} />

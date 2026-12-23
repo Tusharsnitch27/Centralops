@@ -52,10 +52,10 @@ function Causes({ rows, title, note, total, id }: { id?: string; rows: Cause[]; 
   </section>;
 }
 
-/** Tiles, trend, then who answers for the difference. `trend` is the page's own chart; everything here uses one set of comparable days. */
+/** Tiles, trend, then who answers for the difference. `trend` is the page's own chart, or a function that places the work-done table inside it; everything here uses one set of comparable days. */
 export function OwnerCosts({ daily, functions, owner, retail, shopify, premium, q, trend }: {
   daily: DodData; functions: FnKey[]; owner?: string; retail?: FunctionView | null;
-  shopify?: FunctionView | null; premium?: number | null; q: FnQuery; trend: ReactNode;
+  shopify?: FunctionView | null; premium?: number | null; q: FnQuery; trend: ReactNode | ((work: ReactNode) => ReactNode);
 }) {
   const inventory = owner === "inventory", external = !!owner && !!OWNERS[owner]!.external;
   const b = staffing(daily.days.map((d) => functions.map((fn) => daily.rows[d]![fn])));
@@ -74,6 +74,7 @@ export function OwnerCosts({ daily, functions, owner, retail, shopify, premium, 
 
   const pays = payBasis(daily), cover = `Compared on ${b.days} of ${b.of} days.`;
   const team = !owner ? teamOf(functions[0]!) : null;
+  const work = !inventory && <WorkReconciliation t={b} split={b} note={`${pays}.${b.unmatchedDays ? ` ${b.unmatchedDays} more ${b.unmatchedDays === 1 ? "day has" : "days have"} attendance but no volume or projection (${inr(b.unmatchedCost)}) and ${b.unmatchedDays === 1 ? "is" : "are"} left out.` : ""}`} />;
   return <>
     {team && <p className="mb-2 text-[12.5px] text-ink-3">Run by {team.slug ? <Link href={ownerHref(team.slug, q)} className="font-medium text-accent-ink hover:underline">{team.label}</Link> : <span className="font-medium text-ink-2">{team.label}</span>}</p>}
     {owner && functions.length > 0 && <p className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] text-ink-3">Workstreams
@@ -83,8 +84,7 @@ export function OwnerCosts({ daily, functions, owner, retail, shopify, premium, 
         <div className="mt-2 text-[11.5px] text-ink-3">Attendance on {inv.n} of {daily.days.length} days. {pays}.</div></div>
       <p className="mb-3 text-[12.5px] text-ink-3">Inventory has no projection or agreed target yet, so it can’t be compared with a plan.</p></>
       : <StaffingTiles t={b} teamLabel={external ? "Cost of the teams in scope" : "Team cost"} cover={cover} partial={b.days < b.of} />}
-    {trend}
-    {!inventory && <WorkReconciliation t={b} split={b} note={`${pays}.${b.unmatchedDays ? ` ${b.unmatchedDays} more ${b.unmatchedDays === 1 ? "day has" : "days have"} attendance but no volume or projection (${inr(b.unmatchedCost)}) and ${b.unmatchedDays === 1 ? "is" : "are"} left out.` : ""}`} />}
+    {typeof trend === "function" ? trend(work) : <>{trend}{work}</>}
     {!inventory && <Causes id="causes" title={external ? "Costs for this owner to review" : "Who answers for the difference"} rows={rows} total={external ? undefined : b.net}
       note={external ? "This owner’s share of the difference between team cost and the work done. The rest sits with the teams that run the work."
         : "Staffing against plan sits with the team. Volume against projection sits with planning. A minus lowers the difference and isn’t a saving on its own."} />}
