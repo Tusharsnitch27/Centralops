@@ -1,6 +1,6 @@
 # Owner access in Central Ops: scope
 
-Status: steps 1 to 3 built and tested on a local copy, 23 Dec 2026.. Step 4 waits for the central login. Built with the suggested answers below; owners' names are still open.
+Status: steps 1 to 3 built and tested on a local copy, 23 Dec 2026.. Step 4 waits for the central login. Decisions are below.
 
 Checks: `node scripts/check-access.mjs`. Function owners also lose the AOP tracker and the spend card on Summary, since both cover every function (Malhar, 23 Dec 2026). Admins, PMs and full Cost Control keep them.
 
@@ -57,25 +57,36 @@ A preset only ticks the boxes. The boxes are what is saved. Only admins can chan
 1. `server/auth/grants.ts`: `costFns(user)` returns all or a list; `requireCostFn(fn)`; `canSop(user)`.
 2. **Loaders, not just pages.** `functionView`, `categoryView` and `orderTypeView` take a function, so they check it. `freightCost` has no check today and needs one.
 3. **`dayOnDay` returns every function's cost.** Filter it on the server to the allowed functions and drop `total` and `support` before it reaches the page. Filter after the shared cache, never inside it.
-4. `/functions` sends a scoped owner to their function. Overview, By owner, Unit costs, Logistics, Warehouse, Processing, What if, Packaging actions and Detail stay full access only.
+4. `/functions` sends a scoped owner to their function. Overview, By owner, Unit costs, Warehouse, Processing, What if, Packaging actions and Detail stay full access only.
 5. `FunctionsHeader` and the sidebar show only what the person can open.
 6. `requireSopOverview` and the S&OP layout accept `sop_view`. Edit rights do not change: a stream's POC or an existing `sop_stream` grant still decides who can submit, and PM-only actions stay PM-only.
 7. Admin export stays admin only, and payroll tables still need full `cost_control`.
 
 No migration for the table. Seed owners in Settings once their names are confirmed.
 
-## Decide first
+## Decided (Malhar, 23 Dec 2026)
 
-1. **S&OP has cost in it.** S&OP › Processing cost shows ₹ and manpower for the whole warehouse, across functions. "S&OP entirely" would show that to every owner. Suggested: include everything except Processing cost.
-2. **Head pay.** A function page shows ₹ and heads together, so an owner can work out average pay per head. Suggested: accept, as it is an average and not a person's pay.
-3. **Names.** Owner for each of the seven functions, and whether returns have separate owners.
-4. **B2B dispatch and Marketplace** share teams. Suggested: grant by function, not by team page.
+1. **S&OP:** every page except Processing cost.
+2. **Head pay:** accepted. A function page shows ₹ and heads together, so average pay per head can be worked out.
+3. **Owners:**
+
+| Function | Owners | Tick |
+|---|---|---|
+| B2B Retail | Prithwish, Yash Kothari, Devender | B2B Retail |
+| B2C Shopify | Aaryan, Hardik, Aniket | B2C Shopify |
+| Marketplace | Liza, Hardik, Aniket | B2C Marketplace, B2B Marketplace |
+| Inwards | Pulkit, Shikha | Inwards |
+| B2C and B2B Returns | Not named | |
+
+   Hardik and Aniket own both B2C Shopify and Marketplace.
+4. **Logistics page:** each owner sees only their own carrier bills. B2B Retail: B2B dispatch, store freight only (no quick commerce or transfers). B2C Shopify: B2C. B2B Marketplace: Marketplace. B2C bills don't name a channel, so that view covers every B2C channel.
+5. **Dispatch and marketplace team views:** not needed for owners now. Malhar will confirm the scope.
 
 ## Done when
 
 Checked with a test user for each preset, by URL and by calling the server action, not only by the menu:
 
-- Inwards owner opens `/functions/inwards`; `/functions/b2b-retail`, `/functions` and `/functions/logistics` show no other function's figures.
+- Inwards owner opens `/functions/inwards`; `/functions/b2b-retail` and `/functions/logistics` are refused, and `/functions` opens Inwards.
 - The page source for the Inwards owner contains no other function's ₹.
 - The same owner opens every agreed S&OP page and cannot save anything they couldn't save before.
 - The current `cost_control` holders see no change.

@@ -226,8 +226,8 @@ function EditUserModal({ user, onClose, teams, roles }: { user: AdminUser; onClo
         <label className="flex items-center gap-2.5 self-end pb-2 text-[13px] text-ink-2" title="Sees the whole S&OP program and every Weekly-update section. Without it: only their own inputs, sections and tasks."><Toggle checked={f.fullOverview || f.role === "admin"} onChange={(v) => setF({ ...f, fullOverview: v })} label="Full overview" />Full overview (S&amp;OP, Weekly updates)</label>
         <fieldset className="rounded-lg border border-line p-3 sm:col-span-2">
           <legend className="px-1 text-[12.5px] font-medium text-ink">Function owner access</legend>
-          <div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">Quick fill
-            {PRESETS.map(([l, fns]) => <Button key={l} size="xs" onClick={() => setF({ ...f, costFns: fns, sopView: true })}>{l} owner</Button>)}
+          <div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">Quick add
+            {PRESETS.map(([l, fns]) => <Button key={l} size="xs" onClick={() => setF({ ...f, costFns: [...new Set([...f.costFns, ...fns])], sopView: true })}>{l} owner</Button>)}
             <Button size="xs" variant="ghost" onClick={() => setF({ ...f, costFns: [], sopView: false })}>Clear</Button></div>
           <div className="grid gap-1.5 text-[13px] text-ink-2 sm:grid-cols-2">
             {FN_KEYS.map((k) => <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={f.costFns.includes(k)} onChange={(e) => setF({ ...f, costFns: e.target.checked ? [...f.costFns, k] : f.costFns.filter((x) => x !== k) })} />{FN[k].label} costs</label>)}

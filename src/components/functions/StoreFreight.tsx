@@ -11,7 +11,7 @@ type LaneSite = "South" | "North";
 const add = <T,>(rs: T[], f: (r: T) => number | null) => rs.reduce((a, r) => a + (f(r) ?? 0), 0);
 const ORDERS = ["Retail fresh allocation", "Retail replenishment"];
 /** Store freight by purpose. Accessories and unlabelled LRs count only when they went to a store: a destination with a store region, so not a warehouse, HQ or a vendor. */
-const purposeOf = (r: LrGroup) => (ORDERS.includes(r.purpose) || r.purpose === "New store opening" ? r.purpose : !r.toStore ? null : r.purpose === "Accessories and non-trading" ? r.purpose : r.purpose === "To review" ? "Other" : null);
+export const purposeOf = (r: LrGroup) => (ORDERS.includes(r.purpose) || r.purpose === "New store opening" ? r.purpose : !r.toStore ? null : r.purpose === "Accessories and non-trading" ? r.purpose : r.purpose === "To review" ? "Other" : null);
 
 /** Store orders sent from the other warehouse, against the home warehouse's rate. Each month at its own rates, then added up. */
 export function CrossZone({ lanes, months, period }: { lanes: Awaited<ReturnType<typeof zoneLanes>>; months: string[]; period: string }) {

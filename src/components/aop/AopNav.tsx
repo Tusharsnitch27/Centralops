@@ -47,7 +47,8 @@ export function CostControlNav({ active = "overview", qs = "", sub }: { active?:
   </nav>;
 }
 
-export async function AopHeader({ analysis, active, cycleId, cycles, title, subtitle, eyebrow, actions, counts, keep, sub }: {
+export async function AopHeader({ analysis, active, cycleId, cycles, title, subtitle, eyebrow, actions, counts, keep, sub, nav }: {
+  /** replaces the Cost Control tabs (a function owner's own tabs) */ nav?: ReactNode;
   analysis?: boolean; active: AopTab; cycleId: string | null; cycles: CycleLite[]; title: ReactNode; subtitle?: ReactNode; eyebrow?: ReactNode; actions?: ReactNode;
   counts?: Partial<Record<AopTab, number>>; keep?: Kept; sub?: Parameters<typeof SubNav>[0];
 }) {
@@ -61,7 +62,7 @@ export async function AopHeader({ analysis, active, cycleId, cycles, title, subt
         className="mb-4"
         actions={<>{cycles.length > 1 && <CycleSwitcher cycles={cycles} current={cycleId} />}{actions}</>}
       />
-      {analysis ? <><CostControlNav active={active} sub={!!sub} qs={keep ? `?${new URLSearchParams(carry(keep))}` : qs} />{sub && <SubNav {...sub} />}</> : <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+      {analysis ? <>{nav ?? <CostControlNav active={active} sub={!!sub} qs={keep ? `?${new URLSearchParams(carry(keep))}` : qs} />}{sub && <SubNav {...sub} />}</> : <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
         <nav aria-label="AOP sections" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {GROUPS.map((g) => (
             <div key={g.label} className="seg">
