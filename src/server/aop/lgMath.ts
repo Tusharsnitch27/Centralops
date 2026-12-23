@@ -45,3 +45,10 @@ export function b2cBridge(prev: CourierRow[], cur: CourierRow[]): Bridge {
 
 /** A carrier with far more returns than forward AWBs has no usable all-in cost per forward AWB (Prozo, May 2026: 46 forward, 19,802 returns). */
 export const thinForward = (forward: number, returns: number) => forward > 0 && returns > 10 * forward;
+
+type Lr = { lrs: number; qty: number; freight: number; oneLrs: number; oneFreight: number; ratedLrs: number; ratedQty: number; ratedFreight: number; ownLrs: number };
+/** B2B LRs added up. rate = ₹ per item on the LRs that have both a price and a quantity; one = share of one-box LRs. */
+export const lrSum = (rs: Lr[]) => ({ lrs: sum(rs, (r) => r.lrs), freight: sum(rs, (r) => r.freight), items: sum(rs, (r) => r.qty), rated: sum(rs, (r) => r.ratedLrs), own: sum(rs, (r) => r.ownLrs), rate: per(sum(rs, (r) => r.ratedFreight), sum(rs, (r) => r.ratedQty)),
+  one: per(sum(rs, (r) => r.oneLrs), sum(rs, (r) => r.lrs)), oneF: per(sum(rs, (r) => r.oneFreight), sum(rs, (r) => r.freight)) });
+/** A rate is shown only when nearly every carrier LR has a price and a quantity. */
+export const lrUsable = (a: ReturnType<typeof lrSum>) => a.rated > 0 && a.rated >= 0.95 * (a.lrs - a.own);

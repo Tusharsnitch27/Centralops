@@ -4,15 +4,15 @@ import { AopHeader, carry, pickedMonth } from "@/components/aop/AopNav";
 import { ExpandRow } from "@/components/functions/ExpandRow";
 import { Bar, Drivers, FreightTiles, More, Mores, n0, Note, pc, r2, Table } from "@/components/functions/Freight";
 import { DirectionCost, type Leg, type Legs } from "@/components/functions/DirectionCost";
+import { CrossZone } from "@/components/functions/StoreFreight";
 import { LineTrend } from "@/components/functions/LineTrend";
 import { FilterRow, type Pick } from "@/components/functions/FilterRow";
 import { entitledUser } from "@/server/auth/grants";
 import { listCycles, resolveCycle } from "@/server/aop/model";
 import { b2cRows, categoryRows, lrGroups, oneBoxSlab, rvpRows, shippedRows, zoneLanes, type LgSite, type LrGroup } from "@/server/aop/lgAnalysis";
-import { b2cBridge, per, priceBridge, thinForward, type CourierRow } from "@/server/aop/lgMath";
-import { dearerWh } from "@/server/functions/math";
+import { b2cBridge, lrSum, lrUsable, per, priceBridge, thinForward, type CourierRow } from "@/server/aop/lgMath";
 import { addMonths, fmtMonth } from "@/lib/dates";
-import { inr, inrFull } from "@/lib/format";
+import { inrFull } from "@/lib/format";
 
 export const metadata = { title: "Cost Control · Logistics" };
 type Many = string | string[] | undefined;
@@ -28,7 +28,6 @@ const way = (d: string) => (d === "RTO" ? "RTO" : DIR[d]!.toLowerCase());
 const RETAIL = ["Retail fresh allocation", "Retail replenishment"];
 /** months = the bills shown; before = the same number of months just before them, empty when any isn’t loaded. now and was name the two periods. */
 type Ctx = { month: string; months: string[]; before: string[]; now: string; was: string; all: string[]; sp: SP; mon: (m: string) => string };
-type LaneSite = "South" | "North";
 type Shown = { site?: LgSite; picks: Pick[]; note?: string; body: ReactNode };
 
 /** Cost Control › Logistics: what carriers billed (pre-tax, before credit notes) for one month, and why it moved. Read across teams, so bill checks live in AOP › Data (lgChecks), not here. */
@@ -126,14 +125,13 @@ async function b2bView({ month, months, before, now, was: prior, all, sp, mon }:
   const val = (r: LrGroup, k: string) => (k === "how" ? how(r) : k === "carrier" ? r.partner : k === "label" ? r.label : r.purpose === "To review" ? "Other" : r.purpose);
   const picks = Object.fromEntries(dims.map(([k]) => [k, many(sp[k]).filter((x) => every.some((r) => val(r, k) === x))])) as Record<string, string[]>;
   const filtered = dims.some(([k]) => picks[k]!.length), fits = (r: LrGroup) => dims.every(([k]) => !picks[k]!.length || picks[k]!.includes(val(r, k))), rows = here.filter(fits), inM = (ms: string[], rs = rows) => rs.filter((r) => ms.includes(r.month));
-  const calc = (rs: LrGroup[]) => ({ lrs: add(rs, (r) => r.lrs), freight: add(rs, (r) => r.freight), items: add(rs, (r) => r.qty), rated: add(rs, (r) => r.ratedLrs), own: add(rs, (r) => r.ownLrs), rate: per(add(rs, (r) => r.ratedFreight), add(rs, (r) => r.ratedQty)),
-    one: per(add(rs, (r) => r.oneLrs), add(rs, (r) => r.lrs)), oneF: per(add(rs, (r) => r.oneFreight), add(rs, (r) => r.freight)) });
+  const calc = lrSum;
   type Sum = ReturnType<typeof calc>;
   const cur = calc(inM(months)), was = inM(before).length ? calc(inM(before)) : null;
   // accessories go hundreds to a box, so the lead rate is store orders unless a purpose is picked
   const lead = (ms: string[], rs = rows) => calc(inM(ms, rs).filter((r) => picks.purpose!.length || RETAIL.includes(r.purpose))), rate = lead(months), rateWas = lead(before);
   // a rate is shown only when nearly every carrier LR has a price and a quantity
-  const usable = (a: Sum) => a.rated > 0 && a.rated >= 0.95 * (a.lrs - a.own), shown = (a: Sum | null) => (a && usable(a) ? r2(a.rate) : "—");
+  const usable = lrUsable, shown = (a: Sum | null) => (a && usable(a) ? r2(a.rate) : "—");
   const cells = (ms: string[]) => [...Map.groupBy(inM(ms), (r) => `${r.site}|${val(r, "purpose")}`)].flatMap(([k, rs]) => {
     const both = [months, before].every((x) => usable(calc(inM(x).filter((r) => `${r.site}|${val(r, "purpose")}` === k)))), f = add(rs, (r) => r.freight), rated = add(rs, (r) => r.ratedFreight);
     return both ? [{ k, units: add(rs, (r) => r.ratedQty), cost: rated }, { k: `${k}|rest`, units: null, cost: f - rated }] : [{ k: `${k}|rest`, units: null, cost: f }];
@@ -142,18 +140,6 @@ async function b2bView({ month, months, before, now, was: prior, all, sp, mon }:
   const line = (k: ReactNode, a: Sum, b: Sum | null) => [k, n0(a.lrs), a.items ? n0(a.items) : "—", <>{inrFull(a.freight)}{a !== cur && <Bar v={a.freight} max={cur.freight} />}</>, shown(a), shown(b), pc(a.one)];
   const head = (k: string) => [k, "LRs", "Items", "Billed", "Per item", prior, "One-box LRs"];
   const sites = (["South", "North"] as const).map((s) => { const rs = every.filter((r) => r.site === s && fits(r)); return { s, a: lead(months, rs), b: lead(before, rs) }; });
-  // cross-zone: each month at its own rates, then added up
-  const routes = months.flatMap((m) => {
-    const lane = (s: LaneSite, z: string) => lanes.find((l) => l.month === m && l.site === s && l.zone === z);
-    return ["EAST", "NORTH", "SOUTH", "WEST"].filter((z) => lanes.some((l) => l.month === m && l.zone === z)).map((z) => {
-      const q = { South: lane("South", z)?.qty ?? 0, North: lane("North", z)?.qty ?? 0 }, rt = { South: per(lane("South", z)?.freight, q.South), North: per(lane("North", z)?.freight, q.North) };
-      const home: LaneSite | null = z === "SOUTH" ? "South" : z === "NORTH" ? "North" : null, d = home ? null : dearerWh(rt, q), base: LaneSite | null = home ?? d?.cheaper ?? null, away: LaneSite | null = base && (base === "South" ? "North" : "South");
-      const items = away ? q[away] : 0, extra = home ? (!items ? 0 : rt.South == null || rt.North == null ? null : items * (rt[away!]! - rt[home]!)) : d && (d.cheaper ? d.rupees : 0);
-      return { z: z[0] + z.slice(1).toLowerCase(), home, away, base, items, paid: away && items ? items * (rt[away] ?? 0) : 0, at: base && items ? items * (rt[base] ?? 0) : 0, extra };
-    });
-  }), routeSum = !routes.length || routes.some((x) => x.extra == null) ? null : add(routes, (x) => x.extra);
-  const route = [...Map.groupBy(routes, (x) => `${x.z}|${x.away}`)].map(([, xs]) => ({ ...xs[0]!, items: add(xs, (x) => x.items), paid: add(xs, (x) => x.paid), at: add(xs, (x) => x.at), extra: xs.some((x) => x.extra == null) ? null : add(xs, (x) => x.extra) })).sort((x, y) => x.z.localeCompare(y.z));
-  const otherZ = lanes.filter((l) => !["NORTH", "SOUTH", "EAST", "WEST"].includes(l.zone));
   const scope = `${site === "Both" ? "Both sites" : site}${filtered ? ", filters applied" : ""}`, rateName = picks.purpose!.length ? "Freight per item" : "Freight per item, store orders", lines = site === "Both" ? ["South", "North"] : [site];
   return {
     site, picks: dims.map(([k, label]) => ({ label, param: k, picked: picks[k]!, options: [...Map.groupBy(inM(months, here), (r) => val(r, k))].map(([value, rs]) => ({ value, note: `${n0(add(rs, (r) => r.lrs))} LRs` }))
@@ -166,11 +152,7 @@ async function b2bView({ month, months, before, now, was: prior, all, sp, mon }:
       <section className="card mb-3"><div className="px-4 py-3"><h2 className="font-semibold">By purpose, {now}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">{scope}. When one charge covers a truck carrying several LRs, it is split across them by boxes.</p></div>
         <Table label="By purpose" min={760} head={head("Purpose")} rows={group((r) => val(r, "purpose")).map((x) => line(x.k, x.a, x.b))} total={line("Total", cur, was)} /></section>
       <Drivers b={was && priceBridge(cells(before), cells(months))} from={prior} to={now} unit="item" among="purposes" label={(k) => k.split("|").slice(0, 2).join(" ").replace(/^Other /, "Site not stated, ")} shown="A purpose’s rate also moves with carrier, distance and box size." />
-      <section className="card mb-3"><div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3"><div><h2 className="font-semibold">Cross-zone freight, {now}</h2><p className="mt-0.5 text-[12.5px] text-ink-3">Store orders sent from the other warehouse, against the home warehouse’s rate to the same region. Both sites; the other filters don’t apply.</p></div>
-        <p className="whitespace-nowrap text-[12.5px] text-ink-3"><span title={inrFull(routeSum)} className="text-[18px] font-semibold tabular text-ink">{routeSum == null ? "Not known" : inr(routeSum)}</span> {routeSum == null ? "" : routeSum >= 0 ? "extra" : "less"}</p></div>
-        <Table label="Cross-zone freight" min={860} left={[1]} head={["Store region", "Sent from", "Items", "Rate paid", "Rate from the other site", "Extra freight"]} rows={route.map((x) => [x.z, !x.away ? "Same rate from both sites" : x.home ? (x.items ? `${x.away}. Home is ${x.home}` : `${x.home} only`) : `${x.away}. ${x.base} costs less`,
-          x.items ? n0(x.items) : "—", r2(per(x.paid, x.items)), r2(per(x.at, x.items)), x.extra == null ? "Not known" : x.extra ? inrFull(x.extra) : "—"])} />
-        <Note>East and West have no home warehouse, so they count only what the costlier site sent.{otherZ.length ? ` ${n0(add(otherZ, (l) => l.lrs))} LRs go to stores without a region and aren’t compared.` : ""}</Note></section>
+      <CrossZone lanes={lanes} months={months} period={now} />
       <Mores>
         <More title={`Carriers and transport, ${now}`} sub={scope}><Table label="Carriers and transport" min={760} head={head("Carrier")} rows={group((r) => (how(r) === "Standard" ? r.partner : `${r.partner}, ${/TL$/.test(r.mode) ? r.mode : r.mode.toLowerCase()}`)).map((x) => line(x.k, x.a, x.b))} total={line("Total", cur, was)} />
           <Note>Dedicated, PTL and FTL are shown where the bill names them. The rest is the carrier’s standard service, including Movemate’s trucks for store openings.</Note></More>

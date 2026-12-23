@@ -238,13 +238,13 @@ const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: 
     const cz = retail, pm = [...new Set(points.map((p) => mk(p.key)))];
     const parts = pm.map((m) => { const r = cz.byMonth[`${m}-01`] ?? null, of = (rs: typeof rows) => sumN(rs.filter((x) => mk(x.day) === m).map((x) => x.processed)); return mode === "month" ? r : unitShare(r, of(rows), of(win)); });
     const none = pm.filter((_, i) => parts[i] == null), missing = none.length ? spans(none.map((m) => `${sites[0]}|${m}`), [sites[0]!]) : null;
-    zone = { rupees: none.length ? null : sumN(parts), missing };
+    zone = { rupees: sumN(parts), missing }; // billed months only; missing names the rest
     logisticsGap = [{ cause: "cross_zone", rupees: zone.rupees, note: "North to South, South to North and the dearer route to East or West. Negative amounts mean lower freight." }];
     if (cz.unpriced.length) grey.push(`Cross-zone freight leaves out ${cz.unpriced.join(", ")}, which have no rate in the LR file.`);
     if (cz.unmappedUnits) grey.push(`${n0(cz.unmappedUnits)} units went to stores with no zone (no spine match and no override); they are left out of the freight gap.`);
     if (cz.eastWest.unpriced.length) grey.push(`East / West freight leaves out ${cz.eastWest.unpriced.join(", ")}, where only one warehouse shipped that month.`);
     grey.push("East / West stores have no home warehouse: the expected one is whichever warehouse's lane cost less per unit that month. Warehouse transfers, HQ and marketplace loads are left out.");
-    if (missing) grey.push(`Cross-zone freight is blank: there is no carrier bill for ${missing}.`);
+    if (missing) grey.push(`Cross-zone freight leaves out ${missing}: no carrier bill yet.`);
     if (mode === "day") grey.push("Cross-zone freight uses each month’s share of units processed on the days compared.");
   }
   // what explains the gap: each ad-hoc task's ₹ against its site-month's gap left after plan and volume (output per head + ad-hoc)

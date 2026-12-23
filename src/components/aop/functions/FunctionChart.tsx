@@ -23,13 +23,13 @@ const SHADE = { lgFwd: 0.9, lgRto: 0.5, lgRet: 0.25 } as const;
 const tick = { fontSize: 11, fill: "var(--color-ink-3)" }, pctText = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(0)}%`);
 const freightRows = (f: FnFreight) => [{ key: "lgFwd" as const, label: "Forward logistics" }, ...(f.rto ? [{ key: "lgRto" as const, label: "RTO" }] : []), ...(f.ret ? [{ key: "lgRet" as const, label: f.ret }] : [])];
 
-type ChartProps = { data: FnChartPoint[]; heads: string; received: string; overlay: string | null; overlayOff?: boolean; freight?: FnFreight | null };
+type ChartProps = { data: FnChartPoint[]; heads: string; received: string; overlay: string | null; overlayOff?: boolean; freight?: FnFreight | null; /** false = units only; the cost figures stay in the table */ costChart?: boolean };
 function Tip({ title, rows }: { title: string; rows: (readonly [string, string])[] }) {
   return <div className="rounded-lg border border-line bg-surface px-3 py-2 text-[12px]" style={{ boxShadow: "var(--shadow-pop)" }}><div className="mb-1 font-medium text-ink">{title}</div>{rows.map(([k, v]) => <Row key={k} k={k} v={v} />)}</div>;
 }
 
 /** Two charts on the same dates: units on top, rupees per unit below. Every name in a legend switches its line or bar. */
-export function FunctionChart({ data, heads, received, overlay, overlayOff, freight }: ChartProps) {
+export function FunctionChart({ data, heads, received, overlay, overlayOff, freight, costChart = true }: ChartProps) {
   const s = useSeries(overlayOff ? ["overlay"] : []);
   if (!data.some((d) => d.received != null || d.processed != null || d.projected != null)) return <p className="py-10 text-center text-[13px] text-ink-3">No volume for these dates and site yet.</p>;
   const hasIssues = data.some((d) => d.issues != null), hasOverlay = overlay != null && data.some((d) => d.overlay != null), pctOn = hasOverlay && s.on("overlay");
@@ -61,7 +61,7 @@ export function FunctionChart({ data, heads, received, overlay, overlayOff, frei
             {pctOn && <Line yAxisId="p" dataKey="overlay" stroke={OVL} strokeWidth={1.5} dot={false} connectNulls={false} isAnimationActive={false} />}
           </ComposedChart></ResponsiveContainer></div>
       </div>
-      <div className="border-t border-line pt-3">
+      {costChart && <div className="border-t border-line pt-3">
         <h3 className="mb-1.5 text-[13px] font-semibold">Cost, {lg.length && freight!.unit === "AWB" ? "logistics per forward AWB and team per item" : "₹ per item"}</h3>
         <ChartLegend items={cost} s={s} />
         <div className="mt-2"><ResponsiveContainer width="100%" height={220}>
@@ -77,7 +77,7 @@ export function FunctionChart({ data, heads, received, overlay, overlayOff, frei
             {line("planCostPerUnit", CPU, true)}{line("costPerUnit", CPU)}
           </ComposedChart></ResponsiveContainer></div>
         {freight && freight.notes.length > 0 && <p className="mt-2 text-[12px] text-ink-3">{freight.notes.join(" ")}</p>}
-      </div>
+      </div>}
     </div>
   );
 }

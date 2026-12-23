@@ -67,7 +67,7 @@ export function OwnerCosts({ daily, functions, owner, retail, shopify, premium, 
   const zone = retail?.crossZone, other: Cause[] = [];
   const known = (v: number | null | undefined, missing: string) => ({ amount: v ?? null, evidence: v == null ? missing : "Estimate" });
   if (retail) other.push(
-    { reason: "Cross-zone freight", owner: "Retail ops", ...known(zone?.rupees, zone?.missing ? `No carrier bill for ${zone.missing}. Earlier months are in Logistics` : "Freight not booked"), action: "Use the home zone, or the cheaper route for East and West" });
+    { reason: "Cross-zone freight", owner: "Retail ops", ...known(zone?.rupees, "Freight not booked"), ...(zone?.missing && { evidence: `${zone.rupees == null ? "No" : "Estimate. No"} carrier bill for ${zone.missing}` }), action: "Use the home zone, or the cheaper route for East and West" });
   if (shopify) other.push(
     { reason: "Courier rate changes", owner: "Logistics", ...known(shopify.logisticsGap?.[0]?.rupees, "Bill or baseline missing"), action: "Renegotiate courier rates", status: "Ongoing" },
     { reason: "Non-apparel parcels above apparel", owner: "Logistics / category", ...known(premium, "Needs whole months, both sites"), action: "Verify shoe billing against revised packaging" });

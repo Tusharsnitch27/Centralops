@@ -29,7 +29,7 @@ export async function savingsLevers(site: FnSite, mode: FnMode, range: FnRange |
     }
   }
   const retail = await safe("cross-zone freight", functionView("b2b_retail", site, mode, range));
-  if (retail?.crossZone) out.push({ label: "Cross-zone freight", rupees: retail.crossZone.rupees, fn: "b2b_retail" });
+  if (retail?.crossZone) out.push({ label: "Cross-zone freight", rupees: retail.crossZone.missing ? null : retail.crossZone.rupees, fn: "b2b_retail" });
   if (from === monthStart(from) && to === addDays(addMonths(monthStart(to), 1), -1)) {
     const sites = site === "Both" ? ["South", "North"] : [site];
     const splits = await safe("splitting", q<{ m: string; orders: number; packages: number; cps: number | null }>(

@@ -18,14 +18,15 @@ export const categoryRows = memo((months: string[]) => q<{ grp: string; ships: n
 
 /** Every B2B LR once, grouped. qty and freight are lg_b2b's items and share (migration 109), so ₹ ÷ items reads the same in every table. rated = LRs whose ₹ per item can be compared: priced, with a quantity, not our own vehicle. */
 export interface LrGroup { month: string; site: string; partner: string; purpose: string; mode: string; label: string; lrs: number; qty: number; freight: number;
-  oneLrs: number; oneFreight: number; ratedLrs: number; ratedQty: number; ratedFreight: number; ownLrs: number }
+  oneLrs: number; oneFreight: number; ratedLrs: number; ratedQty: number; ratedFreight: number; ownLrs: number;
+  /** the destination is a store with a region, so not a warehouse, HQ or a vendor */ toStore: boolean }
 export const lrGroups = memo(() => q<LrGroup>(
   `select b.month::text as month, b.site, b.partner, b.purpose, b.mode, coalesce(b.category, '') as label, count(*)::int as lrs,
      coalesce(sum(b.items), 0)::float8 as qty, coalesce(sum(b.share), 0)::float8 as freight,
      count(*) filter (where b.boxes = 1)::int as "oneLrs", coalesce(sum(b.share) filter (where b.boxes = 1), 0)::float8 as "oneFreight",
      count(*) filter (where ${RATED})::int as "ratedLrs", coalesce(sum(b.items) filter (where ${RATED}), 0)::float8 as "ratedQty", coalesce(sum(b.share) filter (where ${RATED}), 0)::float8 as "ratedFreight",
-     count(*) filter (where b.mode = 'Own vehicle')::int as "ownLrs"
-   from lg_b2b b group by 1, 2, 3, 4, 5, 6`));
+     count(*) filter (where b.mode = 'Own vehicle')::int as "ownLrs", coalesce(z.zone in ('NORTH', 'SOUTH', 'EAST', 'WEST'), false) as "toStore"
+   from lg_b2b b left join lg_zone z on z.key = b.store_key group by 1, 2, 3, 4, 5, 6, "toStore"`));
 
 /** Store lanes for fresh allocation and replenishment on comparable LRs, both sites. A store without a zone stays "Zone unknown". */
 export const zoneLanes = memo((months: string[]) => q<{ month: string; site: "South" | "North"; zone: string; lrs: number; qty: number; freight: number }>(

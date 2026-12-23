@@ -6,6 +6,7 @@ import { entitledUser } from "@/server/auth/grants";
 import { NoAccess } from "@/components/ui";
 import { dayOnDay } from "@/server/functions/dayOnDay";
 import { OwnerCosts } from "@/components/functions/OwnerCosts";
+import { StoreFreight } from "@/components/functions/StoreFreight";
 import { FreightStrip } from "@/components/functions/FreightStrip";
 import { freightCost } from "@/server/functions/freight";
 import { OwnerTrend } from "@/components/functions/OwnerTrend";
@@ -73,7 +74,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
 
   const label = (key: string) => (mode === "day" ? fmtDate(key) : fmtMonth(key));
   const lg = new Map(freight?.months.map((m) => [m.month, m])); // carriers bill by month: a day shows its month's rate
-  const data: FnChartPoint[] = view.points.map((p) => { const f = lg.get(`${p.key.slice(0, 7)}-01`); return { label: label(p.key), projected: p.projected, received: p.received,
+  const data: FnChartPoint[] = view.points.map((p) => { const b = lg.get(`${p.key.slice(0, 7)}-01`), f = fn === "b2b_retail" && b?.from ? undefined : b; return { label: label(p.key), projected: p.projected, received: p.received,
     processed: p.processed, issues: p.issues, idealHeads: p.idealHeads, actualHeads: p.actualHeads, costPerUnit: p.costPerUnit, idealCostPerUnit: p.idealCostPerUnit, overlay: p.overlay, roster: p.roster, planCost: p.planCost, actualCost: p.actualCost, planHeads: p.planHeads, planCostPerUnit: p.planCostPerUnit,
     lgFwd: f?.fwd, lgRto: f?.rto, lgRet: f?.ret, lgTotal: f?.total, lgFrom: f?.from ? fmtMonth(f.from) : null }; });
 
@@ -83,19 +84,20 @@ export default async function FunctionPage({ params, searchParams }: { params: P
         subtitle={mode === "day" ? `${fmtDate(win.from)} to ${fmtDate(win.to)}` : "Financial year to date"} />
 
       <nav aria-label="On this page" className="sticky top-14 z-20 -mx-1 mb-3 flex flex-wrap gap-1.5 bg-canvas px-1 py-2 text-[12.5px]">
-        {[...(freight ? [["logistics", "Logistics cost"]] : []), ["trend", "Trend"], ["causes", "Who answers"], ["sla", "SLA and details"]].map(([id, name]) => <a key={id} href={`#${id}`} className="rounded-full border border-line bg-surface px-3 py-1 text-ink-2 transition-colors hover:border-ink-3 hover:text-ink">{name}</a>)}
+        {[...(freight ? [["logistics", "Logistics cost"]] : []), ["trend", "Trend"], ...(fn === "b2b_retail" ? [["freight", "Store freight"]] : []), ["causes", "Who answers"], ["sla", "SLA and details"]].map(([id, name]) => <a key={id} href={`#${id}`} className="rounded-full border border-line bg-surface px-3 py-1 text-ink-2 transition-colors hover:border-ink-3 hover:text-ink">{name}</a>)}
       </nav>
       <OwnerCosts daily={daily} functions={[fn]} q={q} retail={fn === "b2b_retail" ? view : null}
         shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={
           <>{freight && <FreightStrip f={freight} fn={fn} />}
           <section id="trend" aria-label="Trend" className="card mb-3 scroll-mt-28 px-4 py-3">
-            <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day" received={RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} overlayOff={fn === "b2b_retail"} freight={freight} />
-          </section></>} />
+            <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day" received={RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} overlayOff={fn === "b2b_retail"} freight={freight} costChart={fn !== "b2b_retail"} />
+          </section>
+          {fn === "b2b_retail" && <StoreFreight site={site} upTo={win.months.at(-1)!} />}</>} />
 
       <div id="sla" className="scroll-mt-28 space-y-3">
         <Section open title="SLA and team size" sub="What is measured now, and the team a different SLA would need"><SlaTable fn={fn} p={view.pointers} />
           {view.prepack.map((x) => <p key={x} className="px-4 pb-2.5 text-[12.5px] text-ink-2">Pre-packs: {x}</p>)}</Section>
-        {view.logisticsGap && <Section title="Freight difference" sub="Freight only. Not part of staffing"><GapTable title="Cause" parts={view.logisticsGap} /></Section>}
+        {view.logisticsGap && <Section open={fn === "b2b_retail"} title="Freight difference" sub={`Freight only. Not part of staffing${view.crossZone?.missing ? `. No carrier bill for ${view.crossZone.missing}` : ""}`}><GapTable title="Cause" parts={view.logisticsGap} /></Section>}
         {(view.explain.notes.length > 0 || view.explain.adhoc.length > 0 || view.explain.sharedTeam) && <Explain e={view.explain} />}
         {cats && <Categories c={cats} fn={fn} />}
         {otypes && <OrderTypes items={otypes} points={view.points} />}
