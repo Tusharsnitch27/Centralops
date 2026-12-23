@@ -8,6 +8,7 @@ import { fail, ok, type ActionResult } from "../core/result";
 import { savePreferences, type Preferences } from "./prefs";
 import { TEMPLATE_KEYS, type TemplateKind } from "./queries";
 import { today } from "@/lib/dates";
+import { FN_KEYS } from "@/lib/functions";
 
 const ROLES: Role[] = ["admin", "pm", "owner", "viewer", "leadership"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -143,7 +144,7 @@ export async function resetUserPassword(id: string, password: string): Promise<A
 }
 
 /* ---------------- permissions ---------------- */
-const ENTITY_TYPES = ["aop_section", "sop_stream"]; // enforced in AOP inputs and S&OP projections (server/auth/grants). Entitlements: cost_control via setCostControl; packaging_stock by migration only
+const ENTITY_TYPES = ["aop_section", "sop_stream"]; // enforced in AOP inputs and S&OP projections (server/auth/grants). Entitlements: cost_control via setCostControl; cost_fn:* and sop_view via setOwnerAccess; packaging_stock by migration only
 export async function addPermission(input: { subject: "user" | "team"; subjectId: string; entityType: string; entityId: string | null; level: string }): Promise<ActionResult> {
   try {
     const me = await requireManager();
@@ -187,6 +188,27 @@ export async function setCostControl(userId: string, on: boolean): Promise<Actio
     });
     refresh();
     return ok(undefined, `Cost Control ${on ? "on" : "off"} for ${cur.name}`);
+  } catch (e) { return fail(e); }
+}
+
+/** A function owner's access: the cost pages of the functions given, and all of S&OP to read. Replaces what they had; the full Cost Control toggle is separate. */
+export async function setOwnerAccess(userId: string, input: { costFns: string[]; sopView: boolean }): Promise<ActionResult> {
+  try {
+    const me = await requireManager();
+    if (!UUID.test(userId)) throw new Error("Unknown user");
+    const fns = FN_KEYS.filter((k) => Array.isArray(input.costFns) && input.costFns.includes(k)), sop = input.sopView === true;
+    const cur = await one<{ name: string }>(`select name from users where id = $1`, [userId]);
+    if (!cur) throw new Error("Unknown user");
+    const had = (await q<{ t: string }>(`select entity_type as t from permissions where user_id = $1 and (entity_type = 'sop_view' or entity_type like 'cost\\_fn:%')`, [userId])).map((r) => r.t).sort();
+    const want = [...fns.map((k) => `cost_fn:${k}`), ...(sop ? ["sop_view"] : [])].sort();
+    if (had.join() === want.join()) return ok();
+    await tx(async (x) => {
+      await x.q(`delete from permissions where user_id = $1 and (entity_type = 'sop_view' or entity_type like 'cost\\_fn:%')`, [userId]);
+      if (want.length) await x.q(`insert into permissions (user_id, entity_type, entity_id, level) select $1, t, null, 'view' from unnest($2::text[]) t`, [userId, want]);
+      await logActivity({ actorId: me.id, entityType: "user", entityId: userId, action: want.length ? "permission_granted" : "permission_revoked", summary: `Owner access changed for ${cur.name}`, from: { access: had }, to: { access: want } }, x);
+    });
+    refresh();
+    return ok(undefined, "Saved");
   } catch (e) { return fail(e); }
 }
 

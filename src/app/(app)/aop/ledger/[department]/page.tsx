@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { AopHeader } from "@/components/aop/AopNav";
 import { EmptyState } from "@/components/ui";
 import { inrFull } from "@/lib/format";
-import { requireUser } from "@/server/auth";
+import { requireAop } from "@/server/auth/grants";
 import { allItemsOf, editableItemIds, listCycles, loadModel, resolveCycle, type ItemRow } from "@/server/aop/model";
 import { ledgerDetails, setInvoiceStatus, statuses } from "@/server/aop/ledger";
 import { tracker } from "@/server/aop/tracker";
@@ -16,7 +16,7 @@ export default async function Ledger({ params, searchParams }: {
   params: Promise<{ department: string }>;
   searchParams: Promise<{ cycle?: string }>;
 }) {
-  const user = await requireUser();
+  const user = await requireAop();
   const { department } = await params;
   if (!Object.hasOwn(departments, department)) notFound();
   const active = department as keyof typeof departments;

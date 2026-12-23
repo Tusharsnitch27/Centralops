@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { createContext, useContext, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { BellRing, Check, ClipboardCopy, MessageSquarePlus, MoreHorizontal, Plus, Send } from "lucide-react";
 import { Button, Tabs } from "@/components/ui";
@@ -23,6 +23,10 @@ export function useSopAction() {
   return { pending, run };
 }
 
+/** True for people on the S&OP view grant: the reminder, status, action and comment buttons below don't show. */
+const ReadOnly = createContext(false);
+export const SopReadOnly = ({ value, children }: { value: boolean; children: React.ReactNode }) => <ReadOnly.Provider value={value}>{children}</ReadOnly.Provider>;
+
 // Leadership views first, then the working tabs. Projections and stream scorecards live inside Inputs; data lineage is not shown.
 const MAIN = [
   { key: "summary", href: "/sop", label: "Summary" },
@@ -41,7 +45,7 @@ const INPUT_TABS = [
   { key: "projections", href: "/sop/projections", label: "Stream detail" },
 ];
 
-export function SopNav({ counts, overview = true }: { counts?: { inputs?: number; capacity?: number }; overview?: boolean }) {
+export function SopNav({ counts, overview = true, cost = true }: { counts?: { inputs?: number; capacity?: number }; overview?: boolean; cost?: boolean }) {
   const path = usePathname();
   if (!overview) return <div className="mb-6"><Tabs active="inputs" items={[{ key: "inputs", href: "/sop/inputs", label: "My inputs", count: counts?.inputs }]} /></div>;
   const seg = path.split("/")[2] ?? "summary";
@@ -51,7 +55,7 @@ export function SopNav({ counts, overview = true }: { counts?: { inputs?: number
   return (
     <div className="mb-6 space-y-3">
       <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-        <Tabs className="min-w-max" active={inInputs ? "inputs" : active} items={MAIN.map((m) => ({ ...m, label: m.wip ? <>{m.label}<span className="rounded bg-warn-soft px-1 text-[10px] font-semibold text-warn">In progress</span></> : m.label, count: count(m.key) || undefined }))} />
+        <Tabs className="min-w-max" active={inInputs ? "inputs" : active} items={MAIN.filter((m) => cost || m.key !== "cost").map((m) => ({ ...m, label: m.wip ? <>{m.label}<span className="rounded bg-warn-soft px-1 text-[10px] font-semibold text-warn">In progress</span></> : m.label, count: count(m.key) || undefined }))} />
       </div>
       {MAIN.find((m) => m.key === active)?.wip && <p className="rounded-lg bg-warn-soft px-3 py-2 text-[12.5px] text-warn">In progress: this module is still being built, so its numbers are not final.</p>}
       {inInputs && (
@@ -65,6 +69,7 @@ export function SopNav({ counts, overview = true }: { counts?: { inputs?: number
 
 export function RemindButton({ streamId, periods, label = "Send reminder", size = "xs", variant = "secondary" }: { streamId: string; periods: string[]; label?: string; size?: "xs" | "sm"; variant?: "secondary" | "ghost" | "subtle" }) {
   const { pending, run } = useSopAction();
+  if (useContext(ReadOnly)) return null;
   return (
     <Button size={size} variant={variant} disabled={pending} onClick={() => run(() => remindStream(streamId, periods))}>
       <BellRing size={13} />{pending ? "Sending…" : label}
@@ -74,6 +79,7 @@ export function RemindButton({ streamId, periods, label = "Send reminder", size 
 
 export function RemindAllButton({ periods, count, label, variant = "primary", size = "sm" }: { periods: string[]; count: number; label?: string; variant?: "primary" | "secondary"; size?: "xs" | "sm" }) {
   const { pending, run } = useSopAction();
+  if (useContext(ReadOnly)) return null;
   return (
     <Button size={size} variant={variant} disabled={pending || !count} onClick={() => run(() => remindAllPending(periods))}>
       <Send size={13} />{pending ? "Sending…" : label ?? `Remind all pending (${count})`}
@@ -83,6 +89,7 @@ export function RemindAllButton({ periods, count, label, variant = "primary", si
 
 export function SubmissionMenu({ streamId, period, state }: { streamId: string; period: string; state: string }) {
   const { run } = useSopAction();
+  if (useContext(ReadOnly)) return null;
   return (
     <Popover align="end" className="w-52" trigger={({ toggle }) => (
       <button type="button" onClick={toggle} aria-label="More" className="rounded-md p-1 text-ink-4 opacity-0 transition group-hover:opacity-100 hover:bg-muted hover:text-ink"><MoreHorizontal size={14} /></button>
@@ -113,6 +120,7 @@ export function CreateActionButton({ people, defaults, label = "Create action", 
   const [priority, setPriority] = useState<"urgent" | "high" | "medium" | "low">("high");
   const { pending, run } = useSopAction();
   const submit = () => run(() => createSopAction({ title, description: desc, ownerId: owner, dueDate: due, priority, streamId: defaults.streamId }), (r) => r.ok && setOpen(false));
+  if (useContext(ReadOnly)) return null;
   return (
     <>
       <Button size={size} variant={variant} onClick={() => setOpen(true)}><Plus size={13} />{label}</Button>
@@ -141,6 +149,7 @@ export function NoteButton({ streamId, period, streamName, periodLabel, size = "
   const [body, setBody] = useState("");
   const [kind, setKind] = useState<"commentary" | "variance_reason" | "corrective_action">("commentary");
   const { pending, run } = useSopAction();
+  if (useContext(ReadOnly)) return null;
   return (
     <>
       <Button size={size} variant="ghost" onClick={() => setOpen(true)}><MessageSquarePlus size={13} />Comment</Button>

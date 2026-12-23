@@ -10,7 +10,8 @@ import { LogisticsRepair } from "@/components/aop/LogisticsRepair";
 import { MpRateForm } from "@/components/aop/MpRateForm";
 import { AvailabilityForm } from "@/components/aop/AvailabilityForm";
 import { AssignManpower } from "@/components/aop/processing/AssignManpower";
-import { canManage, requireUser } from "@/server/auth";
+import { canManage } from "@/server/auth";
+import { requireAop } from "@/server/auth/grants";
 import { q } from "@/server/db";
 import { listCycles, resolveCycle } from "@/server/aop/model";
 import { checkSummary } from "@/server/aop/lgChecks";
@@ -33,7 +34,7 @@ const r2 = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ?
 /** AOP › Data: everything behind the numbers — entry, uploads, Cost Master controls and mapping, head assignment, salary master. */
 export default async function DataPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const u = await requireUser();
+  const u = await requireAop();
   const [cycles, cycle, snap, diffs, src, rates, pmonths, avail] = await Promise.all([listCycles(), resolveCycle(sp.cycle), currentSnapshot(), costMasterDiffs(),
     q<{ k: string; s: string | null }>(// source = "file · ISO time": the newest by time, not by name (seeded rows carry no time)
       [["b2c", "lg_b2c_month"], ["b2b", "lg_b2b_lr"], ["rvp", "lg_rvp_month"], ["b2ccat", "lg_b2c_cat"]].map(([k, t]) => `select '${k}' as k, (select source from ${t} order by substring(source from '[0-9-]{10}T[0-9:.]+Z$') desc nulls last, source limit 1) as s`).join(" union all ")),

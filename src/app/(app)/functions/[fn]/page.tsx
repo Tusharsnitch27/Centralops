@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { FunctionsHeader } from "@/components/functions/FunctionsHeader";
 import { FunctionPanel, type FnChartPoint } from "@/components/aop/functions/FunctionChart";
 import { n0, Section } from "@/components/aop/processing/bits";
-import { entitledUser } from "@/server/auth/grants";
+import { costScopeOf } from "@/server/auth/grants";
+import { seesFn } from "@/server/auth/scope";
+import { requireUser } from "@/server/auth";
 import { NoAccess } from "@/components/ui";
 import { dayOnDay } from "@/server/functions/dayOnDay";
 import { OwnerCosts } from "@/components/functions/OwnerCosts";
@@ -35,9 +37,9 @@ const OVERLAY: Partial<Record<FnKey, string>> = { b2c_shopify: "Within SLA", b2c
 /** Functions › one function: team cost against the staff cost of the projected volume (tiles, trend, who answers for the difference), then what explains it,
  *  and the category split. Filters (site, view, cycle) live in the query string. */
 export default async function FunctionPage({ params, searchParams }: { params: Promise<{ fn: string }>; searchParams: Promise<SP> }) {
-  if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
-  const [{ fn: slug }, sp] = await Promise.all([params, searchParams]);
-  const fn = fnOfSlug(slug);
+  const [{ fn: slug }, sp, scope] = await Promise.all([params, searchParams, requireUser().then((u) => costScopeOf(u.id))]);
+  const fn = fnOfSlug(slug), only = scope.full ? undefined : scope.fns; // a function owner: their pages, no links to the rest
+  if (fn ? !seesFn(scope, fn) : !scope.full) return <NoAccess what={fn ? `${FN[fn].label} costs` : "Cost Control"} />;
 
   const site: FnSite = parseSite(sp.site), mode: FnMode = parseMode(sp.mode);
   const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to };
@@ -83,16 +85,16 @@ export default async function FunctionPage({ params, searchParams }: { params: P
 
   return (
     <div className="animate-fade-in">
-      <FunctionsHeader active={fn} q={q} title={FN[fn].label}
+      <FunctionsHeader active={fn} q={q} only={only} title={FN[fn].label}
         subtitle={mode === "day" ? `${fmtDate(win.from)} to ${fmtDate(win.to)}` : "Financial year to date"} />
 
       <nav aria-label="On this page" className="sticky top-14 z-20 -mx-1 mb-3 flex flex-wrap gap-1.5 bg-canvas px-1 py-2 text-[12.5px]">
         {(fn === "b2b_retail" ? [["trend", "Trend"], ["freight", "Store freight"], ["sla", "SLA and team size"], ["causes", "Who answers"]]
           : [...(freight ? [["logistics", "Logistics cost"]] : []), ["trend", "Trend"], ["causes", "Who answers"], ["sla", "SLA and details"]]).map(([id, name]) => <a key={id} href={`#${id}`} className="rounded-full border border-line bg-surface px-3 py-1 text-ink-2 transition-colors hover:border-ink-3 hover:text-ink">{name}</a>)}
       </nav>
-      <OwnerCosts daily={daily} functions={[fn]} q={q} retail={fn === "b2b_retail" ? view : null}
+      <OwnerCosts daily={daily} functions={[fn]} q={q} linked={!only} retail={fn === "b2b_retail" ? view : null}
         shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={(work) =>
-          <>{freight && fn !== "b2b_retail" && <FreightStrip f={freight} fn={fn} />}
+          <>{freight && fn !== "b2b_retail" && <FreightStrip f={freight} fn={fn} linked={!only} />}
           <section id="trend" aria-label="Trend" className="card mb-3 scroll-mt-28 px-4 py-3">
             <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day" received={RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} overlayOff={fn === "b2b_retail"} freight={freight} costChart={fn !== "b2b_retail"} />
           </section>

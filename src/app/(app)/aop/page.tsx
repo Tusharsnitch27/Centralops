@@ -3,7 +3,7 @@ import { tracker } from "@/server/aop/tracker";
 import { Target } from "lucide-react";
 import { ButtonLink, EmptyState } from "@/components/ui";
 import { AopHeader, cycleQs } from "@/components/aop/AopNav";
-import { requireUser } from "@/server/auth";
+import { requireAop } from "@/server/auth/grants";
 import { listCycles, loadModel, resolveCycle } from "@/server/aop/model";
 import { monLabel } from "@/server/aop/calc";
 import { inr } from "@/lib/format";
@@ -12,7 +12,7 @@ export const metadata = { title: "AOP" };
 
 export default async function AopSummary({ searchParams }: { searchParams: Promise<{ cycle?: string; month?: string }> }) {
   const sp = await searchParams;
-  await requireUser();
+  await requireAop();
   const [cycles, cycle] = await Promise.all([listCycles(), resolveCycle(sp.cycle)]);
   if (!cycle) return <NoCycle />;
   const m = (await loadModel(cycle.id))!;

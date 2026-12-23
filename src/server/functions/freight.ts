@@ -3,6 +3,7 @@ import { lrGroups, b2cRows, rvpRows } from "../aop/lgAnalysis";
 import { billedIn, lrSum, lrUsable, ownMissing, per } from "../aop/lgMath";
 import { q } from "../db";
 import { memo } from "../memo";
+import { requireCostScope } from "../auth/grants";
 import { addMonths, fmtMonth, fmtMonths } from "@/lib/dates";
 import type { FnKey, FnSite, Freight, FreightCost, FreightMonth } from "./types";
 
@@ -18,7 +19,11 @@ const total = (m: Pick<FreightCost, "fwd" | "rto" | "ret">) => (m.fwd == null ? 
  *  B2B Marketplace  ₹ per item dispatched: the files count boxes, so items come from the Processed feed
  * A month without a bill after the last billed one takes that month's rate and says so (`from`). An earlier gap stays blank.
  */
-export const freightCost = memo(async (fn: FnKey, site: FnSite, months: string[]): Promise<Freight | null> => {
+export async function freightCost(fn: FnKey, site: FnSite, months: string[]): Promise<Freight | null> {
+  await requireCostScope(fn); // every page loader checks, not only the page
+  return freightCostData(fn, site, months);
+}
+const freightCostData = memo(async (fn: FnKey, site: FnSite, months: string[]): Promise<Freight | null> => {
   const notes: string[] = [];
   let unit: Freight["unit"] = "item", ret: string | null = "Store returns", rto = false, billed: string[], own: ((ms: string[]) => string) | undefined, calc: (ms: string[]) => Omit<FreightCost, "total">;
   if (fn === "b2b_retail") {

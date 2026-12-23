@@ -6,7 +6,8 @@ import { FunctionsHeader } from "@/components/functions/FunctionsHeader";
 import { OverviewTrend, type TrendPoint } from "@/components/functions/OverviewTrend";
 import { coverText, overTone, payBasis, PayrollReconciliation, StaffingNotes, StaffingTiles, WorkReconciliation } from "@/components/functions/Staffing";
 import { n0, n1 } from "@/components/aop/processing/bits";
-import { entitledUser } from "@/server/auth/grants";
+import { costScopeOf } from "@/server/auth/grants";
+import { requireUser } from "@/server/auth";
 import { NoAccess } from "@/components/ui";
 import { FN_LABEL, functionsOverview, type OverviewData } from "@/server/functions/overview";
 import { OVERVIEW_FN, sumAll, sumKnown, SUPPORT_TXN } from "@/server/functions/overviewMath";
@@ -26,10 +27,12 @@ const rs = (x: number | null) => (x == null ? "—" : `₹${x.toFixed(2)}`);
 
 /** Cost Control › Overview: team cost against the staff cost of the projected volume, the trend, and one table by function. Everything uses the same site and dates. */
 export default async function FunctionsOverviewPage({ searchParams }: { searchParams: Promise<SP> }) {
-  if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
+  const scope = await costScopeOf((await requireUser()).id);
+  if (!scope.fns.length) return <NoAccess what="Cost Control" />;
   const sp = await searchParams;
   const site = parseSite(sp.site), mode = parseMode(sp.mode), range = mode === "day" ? dayRange(sp.from, sp.to) : undefined;
   const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to };
+  if (!scope.full) redirect(fnHref(scope.fns[0]!, q)); // a function owner has no overview: their own page
   const detail = (dod?: string) => fnHref(null, { ...q, dod }).replace("/functions", "/functions/detail");
   if (sp.dod) redirect(detail(sp.dod)); // the day-on-day table moved: old links to it still open it
   const win = fnWindow(mode, range);

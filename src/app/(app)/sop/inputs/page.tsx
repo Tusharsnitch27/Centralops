@@ -5,7 +5,8 @@ import { SubChip } from "@/components/sop/bits";
 import { RemindAllButton, RemindButton, SubmissionMenu } from "@/components/sop/actions";
 import { ValuesForm } from "@/components/sop/ProjectionForm";
 import { InputPicker } from "@/components/sop/InputPicker";
-import { canOverview, requireUser, canManage } from "@/server/auth";
+import { requireUser, canManage } from "@/server/auth";
+import { seesSop } from "@/server/sop/access";
 import { granted, grantsFor } from "@/server/auth/grants";
 import { LiquidationUpload } from "@/components/sop/LiquidationUpload";
 import { liquidationDays, liquidationOwner } from "@/server/sop/liquidation";
@@ -25,9 +26,9 @@ export default async function SopInputs({ searchParams }: { searchParams: Promis
   const periods = inputPeriods(4, td);
   const next = addMonths(cur, 1);
   const [grid, guidelines] = await Promise.all([getSubmissionGrid(periods), getGuidelines()]);
-  // without the full overview a person sees the streams they own or were granted (Settings › Permissions)
+  // without the full overview or the S&OP view a person sees the streams they own or were granted (Settings › Permissions)
   const grants = await grantsFor(u.id, "sop_stream");
-  if (!canOverview(u)) {
+  if (!(await seesSop(u))) {
     grid.streams = grid.streams.filter((s) => s.poc_id === u.id || granted(grants, [s.id], "view"));
     const own = new Set(grid.streams.map((s) => s.id));
     grid.cells = grid.cells.filter((c) => own.has(c.stream_id));

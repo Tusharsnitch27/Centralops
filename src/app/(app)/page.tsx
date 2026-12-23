@@ -16,6 +16,7 @@ import { calendarMaster } from "@/server/integrations/actions";
 import { googleStatus } from "@/server/integrations/registry";
 import { runSweeps } from "@/server/inbox/sweep";
 import { attention } from "@/server/home/attention";
+import { canAop } from "@/server/auth/grants";
 import { aopOutcome, dueToday, homeStats, todaySchedule } from "@/server/home/overview";
 import { sopHeadline } from "@/server/sop/summary";
 import { fmtDate, fmtMonth, fmtTime, today } from "@/lib/dates";
@@ -34,7 +35,7 @@ export default async function CommandCentre() {
   const u = await requireUser();
   await runSweeps(u);
   const [items, stats, schedule, due, aop, sop, series, mopts, people, moms] = await Promise.all([
-    attention(u), homeStats(u), todaySchedule(u), dueToday(u), aopOutcome(), sopHeadline(), homeSeries(u), meetingFilterOptions(), listPeople(),
+    attention(u), homeStats(u), todaySchedule(u), dueToday(u), canAop(u).then((ok) => (ok ? aopOutcome() : null)), sopHeadline(), homeSeries(u), meetingFilterOptions(), listPeople(),
     // minutes still to write / review: mine as MoM owner, or every one for PMs
     q<{ id: string; title: string; starts_at: string; mom_status: string; owner: string | null }>(
       `select m.id, m.title, m.starts_at::text, m.mom_status, o.name as owner from meetings m left join users o on o.id = m.mom_owner_id

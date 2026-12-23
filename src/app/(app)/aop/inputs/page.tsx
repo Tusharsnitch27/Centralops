@@ -3,7 +3,8 @@ import { ButtonLink, EmptyState } from "@/components/ui";
 import { AopHeader, cycleQs } from "@/components/aop/AopNav";
 import { InputsTable } from "@/components/aop/InputsTable";
 import { RemindAllButton } from "@/components/aop/Actions";
-import { requireUser, canManage } from "@/server/auth";
+import { canManage } from "@/server/auth";
+import { requireAop } from "@/server/auth/grants";
 import { editableItemIds, listCycles, loadModel, resolveCycle } from "@/server/aop/model";
 import { inputPeriod, type InputKind } from "@/server/aop/inputs";
 import { inputConfig } from "@/server/aop/actions";
@@ -16,7 +17,7 @@ export const metadata = { title: "AOP · Inputs" };
 
 export default async function InputsPage({ searchParams }: { searchParams: Promise<{ cycle?: string; period?: string }> }) {
   const sp = await searchParams;
-  const user = await requireUser();
+  const user = await requireAop();
   const [cycles, cycle] = await Promise.all([listCycles(), resolveCycle(sp.cycle)]);
   if (!cycle) return <EmptyState title="No operating plan yet" action={<ButtonLink href="/aop/import" variant="primary">Import plan</ButtonLink>} />;
   const m = (await loadModel(cycle.id))!;

@@ -1,5 +1,5 @@
 import "server-only";
-import { requireCostControl } from "../auth/grants";
+import { requireCostScope } from "../auth/grants";
 import { clearKept } from "../memo";
 import { q } from "../db";
 import { addDays, addMonths, fmtDate, monthStart, today } from "@/lib/dates";
@@ -118,7 +118,7 @@ export function fnWindow(mode: FnMode, r?: FnRange) {
 }
 
 export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: FnRange): Promise<FunctionView> {
-  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
+  await requireCostScope(fn); // every page loader checks, not only the page: all of Cost Control, or this function
   return functionViewData(fn, site, mode, r);
 }
 const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: FnRange): Promise<FunctionView> => {

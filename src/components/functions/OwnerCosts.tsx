@@ -53,7 +53,8 @@ function Causes({ rows, title, note, total, id }: { id?: string; rows: Cause[]; 
 }
 
 /** Tiles, trend, then who answers for the difference. `trend` is the page's own chart, or a function that places the work-done table inside it; everything here uses one set of comparable days. */
-export function OwnerCosts({ daily, functions, owner, retail, shopify, premium, q, trend }: {
+export function OwnerCosts({ daily, functions, owner, retail, shopify, premium, q, trend, linked = true }: {
+  /** false for a function owner, who can't open the team pages */ linked?: boolean;
   daily: DodData; functions: FnKey[]; owner?: string; retail?: FunctionView | null;
   shopify?: FunctionView | null; premium?: number | null; q: FnQuery; trend: ReactNode | ((work: ReactNode) => ReactNode);
 }) {
@@ -76,7 +77,7 @@ export function OwnerCosts({ daily, functions, owner, retail, shopify, premium, 
   const team = !owner ? teamOf(functions[0]!) : null;
   const work = !inventory && <WorkReconciliation t={b} split={b} note={`${pays}.${b.unmatchedDays ? ` ${b.unmatchedDays} more ${b.unmatchedDays === 1 ? "day has" : "days have"} attendance but no volume or projection (${inr(b.unmatchedCost)}) and ${b.unmatchedDays === 1 ? "is" : "are"} left out.` : ""}`} />;
   return <>
-    {team && <p className="mb-2 text-[12.5px] text-ink-3">Run by {team.slug ? <Link href={ownerHref(team.slug, q)} className="font-medium text-accent-ink hover:underline">{team.label}</Link> : <span className="font-medium text-ink-2">{team.label}</span>}</p>}
+    {team && <p className="mb-2 text-[12.5px] text-ink-3">Run by {linked && team.slug ? <Link href={ownerHref(team.slug, q)} className="font-medium text-accent-ink hover:underline">{team.label}</Link> : <span className="font-medium text-ink-2">{team.label}</span>}</p>}
     {owner && functions.length > 0 && <p className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] text-ink-3">Workstreams
       {functions.map((fn) => <Link key={fn} href={fnHref(fn, q)} className="font-medium text-accent-ink hover:underline">{FN[fn].label}</Link>)}</p>}
     {inventory ? <>
