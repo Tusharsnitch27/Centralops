@@ -26,7 +26,7 @@ import { returnPickups } from "../wcm/dayMath";
  */
 export const LOGISTICS_FROM = "2026-07-01";
 const ESHIPZ_TABLE = "snitch_db.maplemonk.ESHIPZ_FINAL_GET_TRACKING";
-const CP1_TABLE = "snitch_db.maplemonk.cp_1";
+export const CP1_TABLE = "snitch_db.maplemonk.cp_1";
 
 // courier → AOP Logistics item name (B2C section). Proship is Prozo's shipping product.
 const CP1_VENDOR = `CASE
@@ -130,7 +130,7 @@ export async function pullStoreReturns() {
 }
 
 /** cp_1 courier → the name on the carrier bills (lg_b2c_month). HLD = quick commerce, billed apart, so it is left out. */
-const BILL_COURIER = `CASE WHEN COURIER_PARTNER ILIKE 'SFX Heavy%' THEN 'Shadowfax Large' WHEN COURIER_PARTNER ILIKE 'Shadowfax%' THEN 'Shadowfax' WHEN COURIER_PARTNER ILIKE 'Bluedart%' THEN 'Bluedart'
+export const BILL_COURIER = `CASE WHEN COURIER_PARTNER ILIKE 'SFX Heavy%' THEN 'Shadowfax Large' WHEN COURIER_PARTNER ILIKE 'Shadowfax%' THEN 'Shadowfax' WHEN COURIER_PARTNER ILIKE 'Bluedart%' THEN 'Bluedart'
     WHEN COURIER_PARTNER ILIKE 'Blitz%' THEN 'Blitz' WHEN COURIER_PARTNER ILIKE 'Proship%' THEN 'Prozo' WHEN COURIER_PARTNER ILIKE 'Delhivery%' THEN 'Delhivery' WHEN COURIER_PARTNER ILIKE 'Ekart%' THEN 'Ekart'
     WHEN COURIER_PARTNER ILIKE 'Shiprocket%' THEN 'Shiprocket' ELSE COURIER_PARTNER END`;
 const LG_SHIP_SQL = `SELECT TO_VARCHAR(DATE_TRUNC('month', PICKUP_DATE), 'YYYY-MM-DD') AS month, ${BILL_COURIER} AS courier,

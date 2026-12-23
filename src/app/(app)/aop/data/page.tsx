@@ -5,6 +5,7 @@ import { AopHeader } from "@/components/aop/AopNav";
 import { monLabel, Section } from "@/components/aop/processing/bits";
 import { MapDrawer, RuleDecision } from "@/components/aop/warehouse/MapDrawer";
 import { LogisticsUpload } from "@/components/aop/LogisticsUpload";
+import { BillChecks } from "@/components/aop/BillChecks";
 import { LogisticsRepair } from "@/components/aop/LogisticsRepair";
 import { MpRateForm } from "@/components/aop/MpRateForm";
 import { AvailabilityForm } from "@/components/aop/AvailabilityForm";
@@ -12,6 +13,7 @@ import { AssignManpower } from "@/components/aop/processing/AssignManpower";
 import { canManage, requireUser } from "@/server/auth";
 import { q } from "@/server/db";
 import { listCycles, resolveCycle } from "@/server/aop/model";
+import { checkSummary } from "@/server/aop/lgChecks";
 import { costMasterDiffs } from "@/server/aop/costMasterSync";
 import { mpAssignments, processingMonth } from "@/server/aop/processing";
 import { processingMonths } from "@/components/aop/processing/months";
@@ -39,7 +41,7 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
       `select site, effective_from::text, monthly_salary::float8, days_basis, ot_hourly::float8, note from wcm_mp_rate order by site, effective_from desc`),
     processingMonths(),
     q<{ value: Record<string, number> }>(`select value from app_settings where key = 'staffing.availability'`).then((r) => r[0]?.value ?? {})]);
-  const manage = canManage(u);
+  const manage = canManage(u), checks = manage ? await checkSummary() : [];
   const qs = cycle && cycles.length > 1 ? `?cycle=${cycle.id}` : "";
   const header = <AopHeader active="data" cycleId={cycle?.id ?? null} cycles={cycles} title="Data" subtitle="Entry, uploads and the controls behind the numbers" />;
 
@@ -82,6 +84,7 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
         {manage && <Section open title="Upload logistics bills" sub="Monthly courier and freight working files">
           <div className="p-3"><LogisticsUpload loaded={{ b2c: src.find((x) => x.k === "b2c")?.s ?? null, b2b: src.find((x) => x.k === "b2b")?.s ?? null, rvp: src.find((x) => x.k === "rvp")?.s ?? null, b2ccat: src.find((x) => x.k === "b2ccat")?.s ?? null }} /></div>
         </Section>}
+        {checks.length > 0 && <Section title="Bill checks" sub="Questions on the bills for Logistics to explain"><div className="p-3"><BillChecks months={checks} /></div></Section>}
         {manage && <Section title="Correct stored logistics labels" sub="Marketplace shipments stored as store returns, and Hyperlocal kept apart from Blitz"><div className="p-3"><LogisticsRepair /></div></Section>}
 
         <Section open={diffs.length > 0} title="Owner figures that differ from the Cost Master" summary={<span className="tabular text-white/80">{diffs.length}</span>}>

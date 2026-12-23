@@ -117,6 +117,28 @@ kept.clearKept(); await read("a"); assert.equal(runs, 3);
 await assert.rejects(read("bad")); await assert.rejects(read("bad")); assert.equal(runs, 5);
 assert.deepEqual(["insert into lg_order (awb) values ($1)", "UPDATE wcm_day set x = 1", "delete from fn_plan", "with a as (select 1) insert into aop_items select 1", "select * from lg_order", "insert into activity_log values (1)", "update users set name = 'x'"].map(kept.writesSource),
   [true, true, true, true, false, false, false]);
+// a truck's charge is split by boxes over the ₹0 LRs that rode with it, the total stays as billed, and items come from the store order
+await db.exec(`insert into lg_b2b_lr (source, cell, month, partner, lr, boxes, qty, site, store, freight, type, category, freight_status) values
+  ('t', '1', '2028-01-01', 'Movemate', 'T1', 1, 10, 'North', 'Shop A', 900, 'NSO', 'NSO', 'Billed'), ('t', '2', '2028-01-01', 'Movemate', 't2 ', 2, 20, 'North', 'Shop A', null, 'NSO', 'NSO', 'Allocation pending'),
+  ('t', '3', '2028-01-01', 'Movemate', 'T3', 5, 50, 'South', 'Shop A', 70, 'Fresh', 'Retail B2B', 'Billed'), ('t', '4', '2028-01-01', 'Mudita', 'T4', 1, 5, 'North', 'Shop A', null, 'Fresh', 'Retail B2B', 'Allocation pending')`);
+await db.exec("insert into lg_order (awb, source, orders, order_ref, qty) values ('T2', 'spine', 1, 'O2', 120), ('T3', 'spine', 1, 'O3', 50), ('T4', 'eshipz', 1, 'O4', null)");
+assert.deepEqual((await db.query("select trim(lr) as lr, share::float8 as share, items::float8 as items from lg_b2b where month = '2028-01-01' order by cell")).rows.map(Object.values), [["T1", 300, 10], ["t2", 600, 120], ["T3", 70, 50], ["T4", null, 5]]);
+// bill checks go out as a workbook and come back with explanations; a blank or unknown row changes nothing, and no bill is touched
+const checks = {}, sq = async (...x) => (await db.query(...x)).rows, none = async () => [];
+new Function("require", "exports", ts.transpile(fs.readFileSync("src/server/aop/lgChecks.ts", "utf8"), { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }))((name) => ({ ...modules, "../db": { q: sq, tx }, "../memo": { memo: (f) => f }, "../snowflake": { sfQuery: none },
+  "@/lib/dates": { fmtMonth: (m) => m.slice(0, 7) }, "./lgAnalysis": { b2cRows: async () => [{ month: "2028-01-01", courier: "Shadowfax", type: "DTO", awbs: 30 }], shippedRows: async () => [{ month: "2028-01-01", courier: "Shadowfax", type: "FWD", awbs: 500 }], rvpRows: none }, "./logistics": {}, "./lgMath": { thinForward: () => false } })[name], checks);
+const billsBefore = JSON.stringify(await sq("select * from lg_b2b_lr order by cell, lr")), sent = XLSX.read(await checks.checkWorkbook("2028-01-01"), { type: "buffer" });
+const asked = XLSX.utils.sheet_to_json(sent.Sheets.Checks, { defval: "" }), returned = (rows) => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Checks"); return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }); };
+assert.deepEqual(asked.map((r) => r["Check ID"]).sort(), ["2028-01|b2b|items|t2", "2028-01|b2b|order|T1", "2028-01|b2b|zero|T4", "2028-01|b2b|zero|t2", "2028-01|b2c|short|Shadowfax"].sort());
+assert.equal(sent.Sheets["B2B LRs"]["!ref"].split(":")[1].replace(/[A-Z]/g, ""), "5");
+await assert.rejects(checks.saveExplanations(actor, "c.xlsx", returned(asked)), /No explanations found/);
+await assert.rejects(checks.saveExplanations(actor, "c.xlsx", returned([{ ...asked[0], "Resolved (Yes or No)": "Yes" }])), /without an explanation/);
+assert.deepEqual(await checks.saveExplanations(actor, "c.xlsx", returned([{ ...asked[0], Explanation: "Same truck", "Resolved (Yes or No)": "Yes" }, { ...asked[1], Explanation: "Asked" }, asked[2], { ...asked[2], "Check ID": "x", Explanation: "?" }])), { saved: 2, resolved: 1, gone: 1 });
+await checks.saveExplanations(actor, "c.xlsx", returned([asked[0], { ...asked[1], Explanation: "Paid", "Resolved (Yes or No)": "no" }]));
+assert.deepEqual((await sq("select note, resolved from lg_check_note order by note")).map(Object.values), [["Paid", false], ["Same truck", true]]);
+assert.deepEqual((await checks.checkSummary()).find((x) => x.month === "2028-01-01"), { month: "2028-01-01", total: 5, explained: 2, resolved: 1 });
+assert.equal(JSON.stringify(await sq("select * from lg_b2b_lr order by cell, lr")), billsBefore);
+await db.exec("delete from lg_b2b_lr where month = '2028-01-01'; delete from lg_order");
 // financial-year months: a bare name is FY 2026-27, a year in the cell wins
 assert.deepEqual(["Apr", "Dec", "Jan", "Mar", "Apr'27", "Mar 2026", "Nov-26"].map(api.month), ["2026-04-01", "2026-12-01", "2027-01-01", "2027-03-01", "2027-04-01", "2026-03-01", "2026-11-01"]);
 assert.throws(() => api.month("Grand Total"));

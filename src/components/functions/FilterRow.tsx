@@ -9,8 +9,8 @@ type Go = (param: string, next: string[]) => void;
 export type Pick = { label: string; param: string; options: { value: string; note?: string }[]; picked: string[] };
 const BOX = "flex h-8 w-full items-center gap-1.5 rounded-lg border bg-surface px-2.5 text-[12.5px] transition-colors hover:border-ink-4";
 
-/** Bill month, site and list filters on one line, kept in the URL. The figures dim while a new selection loads. Nothing picked = everything. */
-export function FilterRow({ months, month, sites, site, picks, note }: { months: { value: string; label: string }[]; month: string; sites?: string[]; site?: string; picks: Pick[]; note?: string }) {
+/** Bill month (or a run of months), site and list filters on one line, kept in the URL. The figures dim while a new selection loads. Nothing picked = everything. */
+export function FilterRow({ months, month, spans = [], span, sites, site, picks, note }: { months: { value: string; label: string }[]; month: string; spans?: { value: string; label: string }[]; span?: string | null; sites?: string[]; site?: string; picks: Pick[]; note?: string }) {
   const router = useRouter(), path = usePathname(), sp = useSearchParams(), [pending, start] = useTransition();
   const push = (p: URLSearchParams) => start(() => router.replace(`${path}?${p}`, { scroll: false }));
   const go: Go = (param, next) => { const p = new URLSearchParams(sp); p.delete(param); next.forEach((v) => p.append(param, v)); push(p); };
@@ -18,7 +18,8 @@ export function FilterRow({ months, month, sites, site, picks, note }: { months:
   return (
     <div role="group" aria-label="Filters" aria-busy={pending} data-pending={pending || undefined} className="peer mb-3 flex flex-wrap items-center gap-2 lg:flex-nowrap">
       <label className={cn(BOX, "relative w-auto shrink-0 border-line pr-7 focus-within:border-accent")}><span className="text-ink-3">Bill month</span>
-        <select value={month} onChange={(e) => go("month", [e.target.value])} className="-mr-7 cursor-pointer appearance-none bg-transparent pr-7 font-medium outline-none">{[...months].reverse().map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select>
+        <select value={span ? `span:${span}` : month} onChange={(e) => { const p = new URLSearchParams(sp), v = e.target.value; p.delete("span"); p.delete("month"); if (v.startsWith("span:")) p.set("span", v.slice(5)); else p.set("month", v); push(p); }} className="-mr-7 cursor-pointer appearance-none bg-transparent pr-7 font-medium outline-none">{[...months].reverse().map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+          {spans.length > 0 && <optgroup label="Several months">{spans.map((x) => <option key={x.value} value={`span:${x.value}`}>{x.label}</option>)}</optgroup>}</select>
         <ChevronDown size={13} aria-hidden className="pointer-events-none absolute right-2.5 text-ink-4" /></label>
       {sites && <div className="seg shrink-0 !p-[2px]" role="group" aria-label="Site">{sites.map((s) => <button key={s} type="button" data-on={s === site} aria-pressed={s === site} onClick={() => go("site", [s])} className="seg-item !h-[26px] !px-2.5">{s}</button>)}</div>}
       {picks.map((x) => <MultiPick key={`${x.param}${x.picked}`} {...x} go={go} />)}
