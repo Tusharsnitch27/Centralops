@@ -45,3 +45,21 @@ export function b2cBridge(prev: CourierRow[], cur: CourierRow[]): Bridge {
 
 /** A carrier with far more returns than forward AWBs has no usable all-in cost per forward AWB (Prozo, May 2026: 46 forward, 19,802 returns). */
 export const thinForward = (forward: number, returns: number) => forward > 0 && returns > 10 * forward;
+
+type Lr = { lrs: number; qty: number; freight: number; oneLrs: number; oneFreight: number; ratedLrs: number; ratedQty: number; ratedFreight: number; ownLrs: number };
+/** B2B LRs added up. rate = ₹ per item on the LRs that have both a price and a quantity; one = share of one-box LRs. */
+export const lrSum = (rs: Lr[]) => ({ lrs: sum(rs, (r) => r.lrs), freight: sum(rs, (r) => r.freight), items: sum(rs, (r) => r.qty), rated: sum(rs, (r) => r.ratedLrs), own: sum(rs, (r) => r.ownLrs), rate: per(sum(rs, (r) => r.ratedFreight), sum(rs, (r) => r.ratedQty)),
+  one: per(sum(rs, (r) => r.oneLrs), sum(rs, (r) => r.lrs)), oneF: per(sum(rs, (r) => r.oneFreight), sum(rs, (r) => r.freight)) });
+/** A rate is shown only when nearly every carrier LR has a price and a quantity. */
+export const lrUsable = (a: ReturnType<typeof lrSum>) => a.rated > 0 && a.rated >= 0.95 * (a.lrs - a.own);
+
+/** Months whose own vehicle items aren't in the rate: no trips loaded, or no running cost entered. Only South runs one. */
+export const ownMissing = (rs: { month: string; site: string; mode: string; ownLrs: number }[], months: string[]) =>
+  months.filter((m) => { const x = rs.filter((r) => r.month === m && r.site === "South" && r.mode === "Own vehicle"); return !x.length || x.some((r) => r.ownLrs > 0); });
+
+/** Bills come by month: the billed months inside the dates picked, else the last bill before they end (inRange false), and the same number of months just before, when all are billed. */
+export function billedIn(window: string[], billed: string[], shift: (m: string, n: number) => string) {
+  const all = [...billed].sort(), hit = all.filter((m) => window.includes(m)), end = window.at(-1) ?? "", last = all.filter((m) => m <= end).at(-1) ?? all.at(-1);
+  const months = hit.length ? hit : last ? [last] : [], back = months.map((m) => shift(m, -months.length));
+  return { months, before: back.length && back.every((m) => all.includes(m)) ? back : [], inRange: hit.length > 0, unbilled: window.filter((m) => !all.includes(m)) };
+}

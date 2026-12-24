@@ -1,7 +1,7 @@
 import "server-only";
 import { q, tx } from "../db";
 import { sfQuery } from "../snowflake";
-import { PLACEMENT_SQL, placementSla } from "./aggregate";
+import { rulebookSlot } from "./aggregate";
 import { CAT, SITE, UC_STREAM } from "../wcm/feed";
 import { LONG_TAIL, LONG_TAIL_KEY, ORDER_TYPE_GROUP, ORDER_TYPE_OTHER } from "./types";
 
@@ -10,66 +10,53 @@ const num = (v: unknown) => (v == null ? null : Number(v));
 const chunks = <T,>(a: T[], n = 2000) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
-/** DISTRIBUTION_ANALYTICS repeats an order_name 2–4 times (same date / store / quantity, packages differ): one row per order. Rolling ~60 days. */
-const ORDERS_SQL = `SELECT ORDER_NAME AS order_name, TO_VARCHAR(MAX(ORDER_DATE), 'YYYY-MM-DD') AS order_date,
-  MAX(IFF(WAREHOUSE_NAME = 'SAPL-NORTH-TAURU', 'North', 'South')) AS site, MAX(STORE) AS store, MAX(RECEIVER_CITY) AS city,
-  MAX(QUANTITY) AS quantity, MAX(PACKAGE_COUNT) AS packages, MAX(ORDER_TYPE) AS order_type, MAX(ORDER_PLACEMENT_SLA) AS placement_sla
-FROM snitch_db.maplemonk.DISTRIBUTION_ANALYTICS WHERE ORDER_DATE >= TO_DATE('{from}') AND ORDER_NAME IS NOT NULL GROUP BY ORDER_NAME`;
-/** retail_journey_spine: the same UC store orders from March 2026, with the rulebook's store names; placement judged from its order and cutoff times
- *  (PLACEMENT_SQL, 48-hour window) — its own ORDER_PLACEMENT_SLA is not used (BREACHED also turns up 2–3 days before the cutoff). */
-const SPINE_ORDERS_SQL = `SELECT ORDER_NAME AS order_name, TO_VARCHAR(ORDER_DATE, 'YYYY-MM-DD') AS order_date, TO_VARCHAR(ORDER_TIMESTAMP, 'YYYY-MM-DD HH24:MI:SS') AS order_ts,
-  IFF(WAREHOUSE_NAME = 'SAPL-NORTH-TAURU', 'North', 'South') AS site, STORE AS store, RECEIVER_CITY AS city, QUANTITY AS quantity, PACKAGE_COUNT AS packages,
-  ORDER_TYPE AS order_type, ${PLACEMENT_SQL} AS placement_sla
+/**
+ * retail_journey_spine: every UC store order from March 2026 with when it was placed and dispatched. The shift that dispatched it starts at 8 AM, the lull between
+ * the night and day shifts: about 30 % of units go out between midnight and 6 AM (checked 23 Dec 2026), and the rulebook counts a 5 AM handover as the night before too.
+ */
+const ORDERS_SQL = `SELECT ORDER_NAME AS order_name, TO_VARCHAR(ORDER_DATE, 'YYYY-MM-DD') AS order_date, TO_VARCHAR(ORDER_TIMESTAMP, 'YYYY-MM-DD HH24:MI:SS') AS order_ts,
+  TO_VARCHAR(DATEADD('hour', -8, UC_DISPATCHED_TIMESTAMP), 'YYYY-MM-DD') AS processed_on,
+  IFF(WAREHOUSE_NAME = 'SAPL-NORTH-TAURU', 'North', 'South') AS site, STORE AS store, RECEIVER_CITY AS city, QUANTITY AS quantity, PACKAGE_COUNT AS packages, ORDER_TYPE AS order_type
 FROM snitch_db.maplemonk.retail_journey_spine
 WHERE ORDER_DATE >= TO_DATE('{from}') AND ORDER_NAME IS NOT NULL AND WAREHOUSE_NAME IN ('SAPL-WH1','SAPL-WH2','SAPL-NORTH-TAURU')
 QUALIFY ROW_NUMBER() OVER (PARTITION BY ORDER_NAME ORDER BY LAST_UPDATED DESC NULLS LAST) = 1`;
-type OrderRow = { order_name: string; order_date: string; order_ts?: string | null; site: string; store: string | null; city: string | null; quantity: number | null;
-  packages: number | null; order_type: string | null; placement_sla: string | null };
-
-/** Upsert orders; with keepFlag a row without its own placement flag keeps the one stored (DISTRIBUTION_ANALYTICS over the spine's); the spine's flag always replaces it. */
-async function upsertOrders(rows: OrderRow[], keepFlag = true) {
-  for (const c of chunks(rows)) {
-    await q(`insert into fn_retail_order (order_name, order_date, site, store, city, quantity, packages, order_type, placement_sla)
-             select * from unnest($1::text[], $2::date[], $3::text[], $4::text[], $5::text[], $6::numeric[], $7::numeric[], $8::text[], $9::text[])
-             on conflict (order_name) do update set order_date = excluded.order_date, site = excluded.site, store = excluded.store, city = excluded.city,
-               quantity = excluded.quantity, packages = excluded.packages, order_type = excluded.order_type,
-               placement_sla = ${keepFlag ? "coalesce(excluded.placement_sla, fn_retail_order.placement_sla)" : "excluded.placement_sla"}, fetched_at = now()`,
-      [c.map((r) => r.order_name), c.map((r) => r.order_date), c.map((r) => r.site), c.map((r) => r.store), c.map((r) => r.city),
-        c.map((r) => num(r.quantity)), c.map((r) => num(r.packages)), c.map((r) => r.order_type), c.map((r) => r.placement_sla)]);
-  }
-}
-
 /**
- * Store orders: the spine from `from`, then DISTRIBUTION_ANALYTICS over it where both have the order. An order without the source's own
- * placement flag gets placementSla against the rulebook upload in force (FRESH* → FRESH cutoff, RPL → RPL, other types / stores the
- * rulebook doesn't list → null).
+ * Items the warehouse handled for each order (last ~60 days), from the feed behind Processed: a pack of six is one item there and six in the spine. Dispatched items,
+ * or all of them while nothing is out. DISTRIBUTION_ANALYTICS isn't used: it counted packs as one until November 2026 and often as pieces since (checked 23 Dec 2026).
  */
+const HANDLED_SQL = `SELECT ORDER_NAME AS order_name, COALESCE(NULLIF(COUNT(DISTINCT IFF(DISPATCHED_TIMESTAMP IS NOT NULL, SALEORDERITEMCODE, NULL)), 0), COUNT(DISTINCT SALEORDERITEMCODE)) AS quantity
+FROM snitch_db.maplemonk.warehouse_sla_performance WHERE MARKETPLACE_MAPPED IN ('STORE','OWN_STORE_B2B','FRANCHISE_STORE_B2B') AND ORDER_NAME IS NOT NULL GROUP BY ORDER_NAME`;
+type OrderRow = { order_name: string; order_date: string; order_ts: string | null; processed_on: string | null; site: string; store: string | null; city: string | null;
+  quantity: number | null; packages: number | null; order_type: string | null };
+
+/** Store orders with the shift that dispatched each one, and the shift and placement its rulebook row gives (FRESH* → fresh, RPL → RPL, other types and
+ *  unlisted stores → none), from the rulebook upload in force on the order date. */
 export async function pullRetailOrders(from = "2026-04-01") {
   if (!isDay(from)) throw new Error("from must be YYYY-MM-DD");
-  const [spine, da, rb] = await Promise.all([
-    sfQuery<OrderRow>(SPINE_ORDERS_SQL.replaceAll("{from}", from)),
+  type Rule = { upload: string; store: string; site: string; fo: string | null; fc: string | null; ft: string | null; ro: string | null; rc: string | null; rt: string | null };
+  const [orders, handled, rb] = await Promise.all([
     sfQuery<OrderRow>(ORDERS_SQL.replaceAll("{from}", from)),
-    q<{ upload: string; store: string; site: string; fc: string | null; rc: string | null }>(
-      `select upload_date::text as upload, upper(trim(store)) as store, site, fresh_order_cutoff as fc, rpl_order_cutoff as rc from fn_rulebook`),
+    sfQuery<{ order_name: string; quantity: number | null }>(HANDLED_SQL),
+    q<Rule>(`select upload_date::text as upload, upper(trim(store)) as store, site, fresh_order_day as fo, fresh_order_cutoff as fc, fresh_tat as ft, rpl_order_day as ro, rpl_order_cutoff as rc, rpl_tat as rt from fn_rulebook`),
   ]);
-  const uploads = [...new Set(rb.map((r) => r.upload))].sort(), rule = new Map(rb.map((r) => [`${r.upload}|${r.store}|${r.site}`, r]));
-  const cutoff = (o: OrderRow) => {
-    const up = uploads.filter((u) => u <= o.order_date).at(-1), r = up && o.store ? rule.get(`${up}|${o.store.trim().toUpperCase()}|${o.site}`) : undefined;
-    const t = o.order_type?.toUpperCase() ?? "";
-    return !r ? null : t.startsWith("FRESH") ? r.fc : t === "RPL" ? r.rc : null;
-  };
-  let computed = 0;
-  for (const o of spine) {
-    if (o.placement_sla || !o.order_ts) continue;
-    o.placement_sla = placementSla(o.order_ts, { cutoff: cutoff(o) });
-    if (o.placement_sla) computed++;
+  const uploads = [...new Set(rb.map((r) => r.upload))].sort(), rule = new Map(rb.map((r) => [`${r.upload}|${r.store}|${r.site}`, r])), items = new Map(handled.map((h) => [h.order_name, num(h.quantity)]));
+  const rows = orders.map((o) => {
+    const up = uploads.filter((u) => u <= o.order_date).at(-1), r = up && o.store ? rule.get(`${up}|${o.store.trim().toUpperCase()}|${o.site}`) : undefined, t = o.order_type?.toUpperCase() ?? "";
+    const mine = !r ? null : t.startsWith("FRESH") ? { orderDay: r.fo, cutoff: r.fc, tat: r.ft } : t === "RPL" ? { orderDay: r.ro, cutoff: r.rc, tat: r.rt } : null;
+    return { ...o, handled: items.get(o.order_name) ?? null, slot: o.order_ts ? rulebookSlot(o.order_ts, mine) : null };
+  });
+  // an order that has left the 60-day feed keeps the handled count stored earlier: the spine's is the same or higher, never lower
+  for (const c of chunks(rows)) {
+    await q(`insert into fn_retail_order (order_name, order_date, site, store, city, quantity, packages, order_type, placement_sla, processed_on, rulebook_on)
+             select n, d, s, st, ci, coalesce(h, sq), p, t, f, pr, rb from unnest($1::text[], $2::date[], $3::text[], $4::text[], $5::text[], $6::numeric[], $7::numeric[], $8::numeric[], $9::text[], $10::text[], $11::date[], $12::date[])
+               as x(n, d, s, st, ci, h, sq, p, t, f, pr, rb)
+             on conflict (order_name) do update set order_date = excluded.order_date, site = excluded.site, store = excluded.store, city = excluded.city,
+               quantity = case when excluded.order_name = any($13::text[]) then excluded.quantity else least(excluded.quantity, fn_retail_order.quantity) end,
+               packages = excluded.packages, order_type = excluded.order_type, placement_sla = excluded.placement_sla, processed_on = excluded.processed_on, rulebook_on = excluded.rulebook_on, fetched_at = now()`,
+      [c.map((r) => r.order_name), c.map((r) => r.order_date), c.map((r) => r.site), c.map((r) => r.store), c.map((r) => r.city), c.map((r) => r.handled), c.map((r) => num(r.quantity)),
+        c.map((r) => num(r.packages)), c.map((r) => r.order_type), c.map((r) => r.slot?.sla ?? null), c.map((r) => r.processed_on), c.map((r) => r.slot?.on ?? null), c.filter((r) => r.handled != null).map((r) => r.order_name)]);
   }
-  // one rule for every order: DISTRIBUTION_ANALYTICS' own flag (its older rule) only for orders the spine doesn't have
-  const inSpine = new Set(spine.map((o) => o.order_name));
-  for (const o of da) if (inSpine.has(o.order_name)) o.placement_sla = null;
-  await upsertOrders(spine, false);
-  await upsertOrders(da);
-  return { read: spine.length + da.length, note: `${spine.length} spine + ${da.length} DISTRIBUTION_ANALYTICS store orders from ${from} (${computed} placement flags computed from the rulebook)` };
+  return { read: rows.length, note: `${rows.length} store orders from ${from}, ${rows.filter((r) => r.slot).length} with a rulebook slot` };
 }
 
 /** Every upload, one row per store × warehouse (the sheet lists each store once per warehouse). ZONE is '#REF!' in recent uploads → null. */

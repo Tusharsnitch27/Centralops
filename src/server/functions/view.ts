@@ -1,5 +1,5 @@
 import "server-only";
-import { requireCostControl } from "../auth/grants";
+import { requireCostScope } from "../auth/grants";
 import { clearKept } from "../memo";
 import { q } from "../db";
 import { addDays, addMonths, fmtDate, monthStart, today } from "@/lib/dates";
@@ -9,11 +9,11 @@ import { activeIpps as activeIppsRaw } from "../wcm/daily";
 import { courierOf } from "../wcm/dayCost";
 import { passShare } from "../aop/processingMath";
 import type { Wh } from "../aop/processingTypes";
-import { courierSplit, daysIn, projectedStaff, retimeOrders, scenarioDelta, spans, windowGap, toDayPoints, toMonthPoints, unitShare, type Actuals, type ByMonth } from "./aggregate";
+import { courierSplit, daysIn, projectedStaff, spans, windowGap, toDayPoints, toMonthPoints, unitShare, type Actuals, type ByMonth } from "./aggregate";
 import { unitsPerHead } from "./math";
 import { crewOf } from "./teams";
 import { availabilityOn } from "./planMath";
-import { crossZone, rulebookScenario } from "./retail";
+import { crossZone } from "./retail";
 import { adhocRows, dailyRows, FN, hasRetailReturnDb, inwardEvenMonths, inwardFallbackDays, lastOrderDay, memo, pmonth, sharedTeam, SITES, slaDaily } from "./sources";
 import { asRunTiers, pointers, prepackRoi, type Tier } from "./slaMath";
 import { costBase, WD } from "./costBase";
@@ -118,7 +118,7 @@ export function fnWindow(mode: FnMode, r?: FnRange) {
 }
 
 export async function functionView(fn: FnKey, site: FnSite, mode: FnMode, r?: FnRange): Promise<FunctionView> {
-  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
+  await requireCostScope(fn); // every page loader checks, not only the page: all of Cost Control, or this function
   return functionViewData(fn, site, mode, r);
 }
 const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: FnRange): Promise<FunctionView> => {
@@ -132,7 +132,7 @@ const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: 
     fn === "inwards" ? inwardFallbackDays(from, to, sites) : Promise.resolve(0),
     fn === "inwards" ? inwardEvenMonths(monthStart(from), to) : Promise.resolve([] as string[]),
     fn === "b2c_shopify" ? courierGap(from, to, site) : Promise.resolve(null),
-    fn === "b2b_retail" ? Promise.all([rulebookScenario(site, monthStart(from), rowsTo), crossZone(site, months)]) : Promise.resolve(null),
+    fn === "b2b_retail" ? crossZone(site, months) : Promise.resolve(null),
     fn === "b2b_retail" ? lastOrderDay() : Promise.resolve(null),
     adhocRows(fn, sites, months),
     b2b ? sharedTeam(sites, mode === "day" ? from : addDays(to, -89), to) : Promise.resolve([]), // the month view reads the latest 90 days
@@ -219,7 +219,6 @@ const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: 
     const units = win.filter((r) => (r.issues ?? 0) > 0 && r.processed != null).reduce((a, r) => a + Math.max(0, (r.received ?? 0) - (r.processed ?? 0)), 0);
     if (units > 0) summary.push(`Without the issues putaway would be ${n0(proc + units)}.`);
   }
-  const volOf = (key: string) => { const v = sites.map((s) => n.volume[`${s}|${key}`]); return v.every((x) => x != null) ? v.reduce<number>((a, x) => a + x!, 0) : null; };
   const both = points.filter((p) => p.actualCost != null && p.idealCost != null);
   if (both.length) {
     // actual and ideal over the same days and units (Point.actualUnits): ideal = what those units needed at the norm
@@ -233,46 +232,20 @@ const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: 
     summary.unshift(`Over ${planned.length === points.length ? "the whole period" : `${planned.length} of ${points.length} ${mode === "day" ? "days" : "months"}`}, the team cost ${inr(t)} against ${inr(c)} for the projected volume, ${inr(Math.abs(t - c))} ${t >= c ? "above" : "below"} plan.`);
   }
 
-  // B2B Retail: "Rulebook followed" (store orders on their rulebook days; ideal stays on the plan) and cross-zone freight
-  let scenario: FunctionView["scenario"] = null, logisticsGap: GapPart[] | null = fn === "b2c_shopify" ? logistics?.parts ?? null : null;
+  // B2B Retail: cross-zone freight, whole months (month view) or each month's ₹ shared by the window's processed units (day view)
+  let zone: FunctionView["crossZone"] = null, logisticsGap: GapPart[] | null = fn === "b2c_shopify" ? logistics?.parts ?? null : null;
   if (retail) {
-    const [orders, cz] = retail, rb = retimeOrders(orders, monthStart(from), rowsTo);
-    const moved = new Map(rb.map((r) => [`${r.site}|${r.day}`, r.received]));
-    const retimed = rows.map((r) => ({ ...r, received: moved.get(`${r.site}|${r.day}`) ?? (r.received == null ? null : 0) }));
-    // heads needed for the actual orders = ideal maths on the order peak (as placed vs re-timed)
-    const asIs = pointsOf(mode, rows.map((r) => ({ ...r, projected: r.received })), n, from, to);
-    const reNeed = pointsOf(mode, retimed.map((r) => ({ ...r, projected: r.received })), n, from, to);
-    // sized as a plan is: the orders' planned day (average + half the gap to the peak) ÷ units per head
-    const needed = reNeed.map((p, i) => ({ key: p.key, asIsHeads: asIs[i]!.planHeads, asIsCost: asIs[i]!.planCost, heads: p.planHeads, cost: p.planCost }));
-    const paired = reNeed.map((p, i) => [asIs[i]!, p] as const).filter(([a, b]) => a.planCost != null && b.planCost != null);
-    // cross-zone ₹ over the same periods: whole paired months (month view), or each month's ₹ shared by the window's processed units (day view)
-    const pm = [...new Set(paired.map(([a]) => mk(a.key)))];
-    const units = mode === "month" ? (paired.every(([a]) => volOf(a.key) != null) ? sumN(paired.map(([a]) => volOf(a.key))) : null) : sumN(paired.map(([a]) => a.processed));
-    const czParts = pm.map((m) => {
-      const r = cz.byMonth[`${m}-01`] ?? null;
-      if (mode === "month") return r;
-      const whole = sumN(rows.filter((x) => mk(x.day) === m).map((x) => x.processed));
-      return unitShare(r, whole, sumN(paired.filter(([a]) => mk(a.key) === m).map(([a]) => a.processed)));
-    });
-    const czNull = pm.filter((_, i) => czParts[i] == null), freightMissing = czNull.length ? spans(czNull.map((m) => `${sites[0]}|${m}`), [sites[0]!]) : null;
-    const d = scenarioDelta(paired.map(([a, b]) => ({ asIsCost: a.planCost!, cost: b.planCost! })), czParts, units);
-    scenario = { points: pointsOf(mode, retimed, n, from, to), needed, ...d, freightMissing };
-    logisticsGap = [
-      { cause: "cross_zone", rupees: d.deltaFreight, note: "North to South, South to North and the dearer route to East or West. Negative amounts mean lower freight." },
-    ];
-    const out = reNeed.filter((p, i) => p.planCost == null || asIs[i]!.planCost == null).map((p) => p.key);
-    if (!paired.length) grey.push("The rulebook scenario is blank: no period here has store orders with a norm and salary.");
-    else if (out.length) grey.push(`The rulebook scenario leaves out ${mode === "day" ? `${out.length} days` : spans(out.flatMap((k) => sites.map((s) => `${s}|${k}`)), sites)} with no store orders, norm or salary.`);
+    const cz = retail, pm = [...new Set(points.map((p) => mk(p.key)))];
+    const parts = pm.map((m) => { const r = cz.byMonth[`${m}-01`] ?? null, of = (rs: typeof rows) => sumN(rs.filter((x) => mk(x.day) === m).map((x) => x.processed)); return mode === "month" ? r : unitShare(r, of(rows), of(win)); });
+    const none = pm.filter((_, i) => parts[i] == null), missing = none.length ? spans(none.map((m) => `${sites[0]}|${m}`), [sites[0]!]) : null;
+    zone = { rupees: sumN(parts), missing }; // billed months only; missing names the rest
+    logisticsGap = [{ cause: "cross_zone", rupees: zone.rupees, note: "North to South, South to North and the dearer route to East or West. Negative amounts mean lower freight." }];
     if (cz.unpriced.length) grey.push(`Cross-zone freight leaves out ${cz.unpriced.join(", ")}, which have no rate in the LR file.`);
     if (cz.unmappedUnits) grey.push(`${n0(cz.unmappedUnits)} units went to stores with no zone (no spine match and no override); they are left out of the freight gap.`);
     if (cz.eastWest.unpriced.length) grey.push(`East / West freight leaves out ${cz.eastWest.unpriced.join(", ")}, where only one warehouse shipped that month.`);
     grey.push("East / West stores have no home warehouse: the expected one is whichever warehouse's lane cost less per unit that month. Warehouse transfers, HQ and marketplace loads are left out.");
-    if (freightMissing) grey.push(`The rulebook scenario's freight part and total are blank: there is no cross-zone freight for ${freightMissing}.`);
-    const unjudged = orders.filter((o) => o.sla == null && o.day >= from && o.day <= to).reduce((a, o) => a + o.qty, 0);
-    if (unjudged) grey.push(`${n0(unjudged)} store-order units have no rulebook placement flag, so the rulebook scenario leaves them on their day and "Ordered in rulebook window" leaves them out.`);
+    if (missing) grey.push(`Cross-zone freight leaves out ${missing}: no carrier bill yet.`);
     if (mode === "day") grey.push("Cross-zone freight uses each month’s share of units processed on the days compared.");
-    const lm = (x: number) => `${inr(Math.abs(x))} ${x >= 0 ? "less" : "more"}`;
-    if (d.deltaManpower != null) summary.splice(3, 0, `A team sized to the store-order peak would cost ${lm(d.deltaManpower)} if stores ordered on their rulebook days${d.manpowerPerUnit == null ? "" : ` (₹${Math.abs(d.manpowerPerUnit).toFixed(2)} per unit)`}${d.deltaFreight == null ? "" : `; using the preferred warehouse would cost ${lm(d.deltaFreight)} in freight`}.`);
   }
   // what explains the gap: each ad-hoc task's ₹ against its site-month's gap left after plan and volume (output per head + ad-hoc)
   const seg = new Map(segs.map((x) => [x.key, x.parts]));
@@ -321,5 +294,5 @@ const functionViewData = memo(async (fn: FnKey, site: FnSite, mode: FnMode, r?: 
   }
   if (fn === "b2b_returns" && !hasRetailReturnDb()) grey.push("B2B Returns' SLA (receiving → processed within 2 days) comes from the Retail Return Tool, which is not connected yet (RETAIL_RETURN_DATABASE_URL), so it is blank.");
   if (fn === "inwards" && win.some((r) => r.day < "2026-09-15")) grey.push("Inward SLA comes from WAM, which starts in September 2026, so earlier days have no SLA.");
-  return { fn, site, mode, points, manpowerGap: gap, logisticsGap, summary: summary.slice(0, 5), grey, scenario, pointers: pts, prepack, explain: { notes, adhoc: explainAdhoc, sharedTeam: sharedLine ?? (fn === "b2c_shopify" || fn === "b2c_marketplace" ? B2C_CUTOFFS : null) } };
+  return { fn, site, mode, points, manpowerGap: gap, logisticsGap, summary: summary.slice(0, 5), grey, crossZone: zone, pointers: pts, prepack, explain: { notes, adhoc: explainAdhoc, sharedTeam: sharedLine ?? (fn === "b2c_shopify" || fn === "b2c_marketplace" ? B2C_CUTOFFS : null) } };
 });

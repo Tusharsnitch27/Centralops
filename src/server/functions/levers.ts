@@ -28,12 +28,8 @@ export async function savingsLevers(site: FnSite, mode: FnMode, range: FnRange |
       out.push({ fn: row.fn, rupees: row.over, label: `Staff above plan · ${heads1(row.actualHeads! - row.planHeads!)} people a day` });
     }
   }
-  const retail = await safe("scenario", functionView("b2b_retail", site, mode, range));
-  const scenario = retail?.scenario;
-  if (scenario) {
-    out.push({ label: "Store order timing", rupees: scenario.deltaManpower, fn: "b2b_retail", note: "Scenario overlaps with Retail staffing. Count once." });
-    out.push({ label: "Cross-zone freight", rupees: scenario.deltaFreight, fn: "b2b_retail" });
-  }
+  const retail = await safe("cross-zone freight", functionView("b2b_retail", site, mode, range));
+  if (retail?.crossZone) out.push({ label: "Cross-zone freight", rupees: retail.crossZone.missing ? null : retail.crossZone.rupees, fn: "b2b_retail" });
   if (from === monthStart(from) && to === addDays(addMonths(monthStart(to), 1), -1)) {
     const sites = site === "Both" ? ["South", "North"] : [site];
     const splits = await safe("splitting", q<{ m: string; orders: number; packages: number; cps: number | null }>(

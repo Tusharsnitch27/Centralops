@@ -1,7 +1,8 @@
 import { ButtonLink, EmptyState } from "@/components/ui";
 import { AopHeader } from "@/components/aop/AopNav";
 import { CycleSettings, NewCycleButton, OwnersTable, type SetupSection } from "@/components/aop/SetupForms";
-import { requireUser, canManage } from "@/server/auth";
+import { canManage } from "@/server/auth";
+import { requireAop } from "@/server/auth/grants";
 import { InputFieldsForm } from "@/components/aop/InputFieldsForm";
 import { inputConfig } from "@/server/aop/actions";
 import { allItemsOf, listCycles, loadModel, resolveCycle } from "@/server/aop/model";
@@ -10,7 +11,7 @@ export const metadata = { title: "AOP · Setup" };
 
 export default async function SetupPage({ searchParams }: { searchParams: Promise<{ cycle?: string }> }) {
   const sp = await searchParams;
-  const user = await requireUser();
+  const user = await requireAop();
   const manage = canManage(user);
   const [cycles, cycle] = await Promise.all([listCycles(), resolveCycle(sp.cycle)]);
   if (!cycle) return (

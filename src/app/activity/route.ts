@@ -1,7 +1,6 @@
-import { activityPage, readCookie } from "@/lib/ailabs";
-import { readSession, SESSION_COOKIE } from "@/lib/session";
-import { getUser } from "@/server/auth";
+import { activityPage } from "@/lib/ailabs";
+import { adminEmail } from "@/lib/ailabs-grant";
 
-export async function GET(req: Request) {
-  return activityPage(req, (await getUser()) ? (await readSession(readCookie(req, SESSION_COOKIE)))?.sid : undefined);
-}
+export const dynamic = "force-dynamic";
+
+export const GET = async (req: Request) => activityPage(req, !!(await adminEmail()));

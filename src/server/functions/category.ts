@@ -1,5 +1,5 @@
 import "server-only";
-import { requireCostControl } from "../auth/grants";
+import { requireCostScope } from "../auth/grants";
 import { memo } from "../memo";
 import { q } from "../db";
 import { FN } from "./sources";
@@ -31,7 +31,7 @@ export interface CategoryView {
 
 /** B2B Retail items by order-type group per month (metric 'order_type'), in ORDER_TYPES order; null where the feed hasn't loaded them. */
 export async function orderTypeView(fn: FnKey, site: FnSite, months: string[]): Promise<Record<string, Record<string, number>> | null> {
-  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
+  await requireCostScope(fn); // every page loader checks, not only the page: all of Cost Control, or this function
   return orderTypeViewData(fn, site, months);
 }
 const orderTypeViewData = memo(async (fn: FnKey, site: FnSite, months: string[]): Promise<Record<string, Record<string, number>> | null> => {
@@ -47,7 +47,7 @@ const orderTypeViewData = memo(async (fn: FnKey, site: FnSite, months: string[])
 });
 
 export async function categoryView(fn: FnKey, site: FnSite, months: string[]): Promise<CategoryView | null> {
-  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
+  await requireCostScope(fn); // every page loader checks, not only the page: all of Cost Control, or this function
   return categoryViewData(fn, site, months);
 }
 const categoryViewData = memo(async (fn: FnKey, site: FnSite, months: string[]): Promise<CategoryView | null> => {

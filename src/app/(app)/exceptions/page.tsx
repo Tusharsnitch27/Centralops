@@ -4,6 +4,7 @@ import { AlarmClock, AlertOctagon, Boxes, CircleCheck, FolderKanban, Gavel, Hour
 import { Avatar, ButtonLink, PageHeader } from "@/components/ui";
 import { RequestUpdatesButton } from "@/components/exceptions/RequestUpdatesButton";
 import { requireUser } from "@/server/auth";
+import { canAop } from "@/server/auth/grants";
 import {
   aopState, blockedTasks, capacityBreaches, meetingsWithoutMom, milestoneSlips, openRisks, overdueTasks, pendingDecisions, projectsAtRisk, ruleNum,
   scopeFor, sopLateInputs, staleDelegated,
@@ -27,7 +28,7 @@ export default async function ExceptionsPage() {
     overdueTasks(s), staleDelegated(s), blockedTasks(s), milestoneSlips(s), projectsAtRisk(s), openRisks(s, 10), pendingDecisions(s),
     aopState(), sopLateInputs(s), capacityBreaches(), meetingsWithoutMom(s),
   ]);
-  const showAop = s.manage || aop.functions.some((f) => f.owner_id === s.userId);
+  const showAop = s.manage || (await canAop(user)) && aop.functions.some((f) => f.owner_id === s.userId);
 
   // Overdue by owner
   const byOwner = new Map<string, { name: string; tasks: typeof overdue }>();

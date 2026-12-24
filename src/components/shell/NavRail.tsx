@@ -57,7 +57,7 @@ export function NavRail({ counts, user, collapsed: initial = false, hide }: { co
         ))}
       </nav>
       <div className="space-y-1 border-t border-line pt-3">
-        <Item href="/settings" label="Settings" icon="Settings2" />
+        <Item href={counts.asking ? "/settings?tab=users" : "/settings"} label="Settings" icon="Settings2" count={counts.asking} alert match={["/settings"]} />
         <button type="button" onClick={toggle} aria-expanded={!c} aria-label={c ? "Expand sidebar" : "Collapse sidebar"} title={c ? "Expand sidebar" : "Collapse sidebar"}
           className="flex h-9 w-full items-center gap-2.5 rounded-lg px-[11px] text-[13px] font-medium text-ink-3 transition-colors hover:bg-surface/70 hover:text-ink">
           {c ? <Icons.PanelLeftOpen size={16} strokeWidth={1.8} className="shrink-0 text-ink-4" /> : <Icons.PanelLeftClose size={16} strokeWidth={1.8} className="shrink-0 text-ink-4" />}

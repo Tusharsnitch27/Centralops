@@ -1,4 +1,5 @@
 import "server-only";
+import { canAop } from "../auth/grants";
 import { q, one } from "../db";
 import { addMonths, diffDays, fmtDate, fmtMonth, fmtTime, monthStart, today } from "@/lib/dates";
 import { inr, num, plural } from "@/lib/format";
@@ -96,8 +97,8 @@ export async function attention(u: User): Promise<AttentionItem[]> {
       detail: othersMoms.slice(0, 3).map((m) => `${m.mom_owner ?? "Unassigned"} · ${m.title}`).join("  ·  "),
       cta: { label: othersMoms.length === 1 ? "Nudge owner" : "View", href: othersMoms.length === 1 ? `/meetings/${othersMoms[0].id}` : "/meetings?tab=needs-mom" } });
 
-  // ---- AOP
-  if (aop) {
+  // ---- AOP (function owners don't see it)
+  if (aop && (await canAop(u))) {
     const lastClosed = addMonths(monthStart(t), -1);
     const dev = await q<{ section: string; over: number; budget: number }>(
       `select f.name as section, sum(v.actual - v.plan) as over, sum(v.plan) as budget

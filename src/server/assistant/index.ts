@@ -8,6 +8,8 @@ import {
   scopeFor, sopDueSoon, sopLateInputs, staleDelegated, type Scope,
 } from "../insights/signals";
 import { morningBrief } from "../reports/brief";
+import { costScopeOf } from "../auth/grants";
+import { seesAop } from "../auth/scope";
 import { monthLong, withTimeout } from "../reports/util";
 
 export interface AssistantLink { label: string; href: string }
@@ -136,6 +138,9 @@ async function rules(s: Scope, question: string): Promise<R> {
       answer: `Here's what's on record about **${w.join(" ")}**:\n\n${bullets(found.decisions.map((d) => `**${d.title}** — ${d.status === "made" ? `decided ${fmtDate(d.decided_on)}` : d.status}${d.meeting ? ` in ${d.meeting}` : ""}${d.reason ? `. Why: ${d.reason}` : d.context ? `. Context: ${d.context}` : ""}`))}`,
       links: [...found.decisions.filter((d) => d.meeting_id).slice(0, 3).map((d) => ({ label: d.meeting ?? "Meeting", href: `/meetings/${d.meeting_id}` })), { label: "Decision log", href: "/meetings" }],
     };
+  }
+  if (has("aop", "budget", "overspend", "deviation", "variance", "cost") && !seesAop(await costScopeOf(s.userId), s.manage)) {
+    return { answer: "AOP and company spend aren't part of your access. Your own function's costs are in Cost Control.", links: [{ label: "Cost Control", href: "/functions" }] };
   }
   if (has("aop") && has("updated", "submitted", "haven't", "havent", "missing", "pending", "input")) {
     const a = await aopState();

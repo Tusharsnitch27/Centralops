@@ -5,12 +5,16 @@ import { ArrowDown, ArrowUp, ArrowUpDown, KeyRound, MailWarning, Plus, Search, U
 import { Avatar, Badge, Button, Field } from "@/components/ui";
 import { Combobox, Modal } from "@/components/ui/client";
 import { cn } from "@/lib/cn";
-import { createUser, resetUserPassword, setCostControl, updateUserAccess } from "@/server/settings/actions";
+import { createUser, resetUserPassword, setCostControl, setOwnerAccess, updateUserAccess } from "@/server/settings/actions";
 import type { AdminUser } from "@/server/settings/queries";
+import { FN_KEYS } from "@/lib/functions";
+import { FN } from "@/server/functions/types";
 import { ROLE_OPTIONS, Toggle, useAction } from "./bits";
 
 type Team = { id: string; name: string };
 const ROLE_TONE: Record<string, "violet" | "info" | "neutral" | "muted"> = { admin: "violet", pm: "info", owner: "neutral", leadership: "neutral", viewer: "muted" };
+/** What each kind of owner gets: their own cost pages. S&OP is on for all of them. */
+const PRESETS: [string, string[]][] = [["Inwards", ["inwards"]], ["B2B Retail", ["b2b_retail"]], ["B2C Shopify", ["b2c_shopify"]], ["Marketplace", ["b2c_marketplace", "b2b_marketplace"]]];
 const roleLabel = (r: string) => ROLE_OPTIONS.find((o) => o.value === r)?.label ?? r;
 const ROLE_ORDER: Record<string, number> = { admin: 0, pm: 1, leadership: 2, owner: 3, viewer: 4 };
 type SortKey = "name" | "team" | "role" | "title" | "emp" | "joined" | "email";
@@ -32,7 +36,7 @@ export function UsersAdmin({ users, teams, today, focus, isAdmin }: { users: Adm
   const [resetting, setResetting] = useState<AdminUser | null>(null);
   const act = useAction();
   const noEmail = users.filter((u) => u.active && !u.email);
-  const costCount = users.filter((u) => u.cost_control).length;
+  const costCount = users.filter((u) => u.cost_control || u.cost_fns.length).length;
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     const val = (u: AdminUser): string => {
@@ -46,7 +50,7 @@ export function UsersAdmin({ users, teams, today, focus, isAdmin }: { users: Adm
         case "email": return u.email ?? "~";
       }
     };
-    return users.filter((u) => (filter === "noemail" ? u.active && !u.email : filter === "inactive" ? !u.active : filter === "cost" ? u.cost_control : true))
+    return users.filter((u) => (filter === "noemail" ? u.active && !u.email : filter === "inactive" ? !u.active : filter === "cost" ? u.cost_control || u.cost_fns.length > 0 : true))
       .filter((u) => team === "all" || (team === "none" ? !u.team_id : u.team_id === team))
       .filter((u) => !q || u.name.toLowerCase().includes(q) || u.email?.toLowerCase().includes(q) || u.team_name?.toLowerCase().includes(q) || u.title?.toLowerCase().includes(q) || u.employee_no?.toLowerCase().includes(q))
       .sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * sort.dir);
@@ -109,7 +113,7 @@ export function UsersAdmin({ users, teams, today, focus, isAdmin }: { users: Adm
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="table-base min-w-[860px]">
-            <thead><tr><Th k="name">Person</Th><Th k="emp">Emp no.</Th><Th k="email">Email (sign-in)</Th><Th k="role">Role</Th><Th k="team">Team</Th><Th k="joined">Joined</Th><th title="Sees Cost Control and AOP › Packaging (payroll and packaging ₹). Admins need it too.">Cost Control</th><th>Active</th><th /></tr></thead>
+            <thead><tr><Th k="name">Person</Th><Th k="emp">Emp no.</Th><Th k="email">Email (sign-in)</Th><Th k="role">Role</Th><Th k="team">Team</Th><Th k="joined">Joined</Th><th title="Sees Cost Control and AOP › Packaging (payroll and packaging ₹). Admins need it too. For one function only, use Edit.">Cost Control</th><th>Active</th><th /></tr></thead>
             <tbody>
               {shown.map((u) => (
                 <tr key={u.id} className={cn(!u.active && "opacity-60")}>
@@ -135,7 +139,7 @@ export function UsersAdmin({ users, teams, today, focus, isAdmin }: { users: Adm
                   <td><Badge tone={ROLE_TONE[u.role] ?? "neutral"}>{roleLabel(u.role)}</Badge></td>
                   <td className="text-ink-2">{u.team_name ?? <span className="text-ink-4">—</span>}</td>
                   <td className="tabular text-ink-3">{u.joined_at}</td>
-                  <td><Toggle checked={u.cost_control} label={`Cost Control for ${u.name}`} disabled={act.pending || !isAdmin} onChange={(v) => act.run(() => setCostControl(u.id, v))} /></td>
+                  <td><Toggle checked={u.cost_control} label={`Cost Control for ${u.name}`} disabled={act.pending || !isAdmin} onChange={(v) => act.run(() => setCostControl(u.id, v))} />{!u.cost_control && u.cost_fns.length > 0 && <div className="mt-1 text-[11.5px] text-ink-3">{u.cost_fns.map((k) => FN[k as keyof typeof FN]?.label ?? k).join(", ")}</div>}</td>
                   <td><Toggle checked={u.active} label="Active" disabled={act.pending || (u.role === "admin" && !isAdmin)} onChange={(v) => act.run(() => updateUserAccess(u.id, { active: v }), { success: v ? "Reactivated" : "Deactivated" })} /></td>
                   <td className="text-right">
                     <div className="flex justify-end gap-1">
@@ -185,13 +189,16 @@ function CreateUserModal({ onClose, teams, roles, today }: { onClose: () => void
 }
 
 function EditUserModal({ user, onClose, teams, roles }: { user: AdminUser; onClose: () => void; teams: { value: string; label: string }[]; roles: typeof ROLE_OPTIONS }) {
-  const [f, setF] = useState({ name: user.name, email: user.email ?? "", role: user.role, teamId: user.team_id, title: user.title ?? "", joinedAt: user.joined_at, active: user.active, phone: user.phone ?? "", whatsappOptIn: user.whatsapp_opt_in, fullOverview: user.full_overview });
+  const [f, setF] = useState({ name: user.name, email: user.email ?? "", role: user.role, teamId: user.team_id, title: user.title ?? "", joinedAt: user.joined_at, active: user.active, phone: user.phone ?? "", whatsappOptIn: user.whatsapp_opt_in, fullOverview: user.full_overview, costFns: user.cost_fns, sopView: user.sop_view });
   const [password, setPassword] = useState(user.has_password ? "" : tempPassword());
   const { pending, run } = useAction();
   const needsInvite = !user.email || !user.has_password;
   const submit = () => run(async () => {
     const r = await updateUserAccess(user.id, { name: f.name, email: f.email || null, role: f.role, teamId: f.teamId, title: f.title, joinedAt: f.joinedAt, active: f.active, phone: f.phone || null, whatsappOptIn: f.whatsappOptIn, fullOverview: f.fullOverview });
-    if (r.ok && needsInvite && f.email && password) return resetUserPassword(user.id, password);
+    if (!r.ok) return r;
+    const a = await setOwnerAccess(user.id, { costFns: f.costFns, sopView: f.sopView });
+    if (!a.ok) return a;
+    if (needsInvite && f.email && password) return resetUserPassword(user.id, password);
     return r;
   }, { onOk: onClose, success: "Saved" });
   return (
@@ -217,6 +224,17 @@ function EditUserModal({ user, onClose, teams, roles }: { user: AdminUser; onClo
         <Field label="WhatsApp number" hint="For deadline reminders. 10-digit Indian mobile is fine."><input className="field" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="98765 43210" /></Field>
         <label className="flex items-center gap-2.5 self-end pb-2 text-[13px] text-ink-2"><Toggle checked={f.whatsappOptIn} onChange={(v) => setF({ ...f, whatsappOptIn: v })} label="WhatsApp reminders" />Send WhatsApp reminders</label>
         <label className="flex items-center gap-2.5 self-end pb-2 text-[13px] text-ink-2" title="Sees the whole S&OP program and every Weekly-update section. Without it: only their own inputs, sections and tasks."><Toggle checked={f.fullOverview || f.role === "admin"} onChange={(v) => setF({ ...f, fullOverview: v })} label="Full overview" />Full overview (S&amp;OP, Weekly updates)</label>
+        <fieldset className="rounded-lg border border-line p-3 sm:col-span-2">
+          <legend className="px-1 text-[12.5px] font-medium text-ink">Function owner access</legend>
+          <div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">Quick fill
+            {PRESETS.map(([l, fns]) => <Button key={l} size="xs" onClick={() => setF({ ...f, costFns: fns, sopView: true })}>{l} owner</Button>)}
+            <Button size="xs" variant="ghost" onClick={() => setF({ ...f, costFns: [], sopView: false })}>Clear</Button></div>
+          <div className="grid gap-1.5 text-[13px] text-ink-2 sm:grid-cols-2">
+            {FN_KEYS.map((k) => <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={f.costFns.includes(k)} onChange={(e) => setF({ ...f, costFns: e.target.checked ? [...f.costFns, k] : f.costFns.filter((x) => x !== k) })} />{FN[k].label} costs</label>)}
+            <label className="flex items-center gap-2"><input type="checkbox" checked={f.sopView} onChange={(e) => setF({ ...f, sopView: e.target.checked })} />All of S&amp;OP, read only</label>
+          </div>
+          <p className="mt-2 text-[12px] text-ink-3">{user.cost_control ? "Cost Control is on for this person, so they see every function until you turn it off in the list." : "They see only the functions ticked. Ticking one also hides AOP and the spend card on Summary (not for admins or program managers). S&OP leaves out Processing cost, which covers the whole warehouse."}</p>
+        </fieldset>
         <label className="flex items-center gap-2.5 text-[13px] text-ink-2 sm:col-span-2"><Toggle checked={f.active} onChange={(v) => setF({ ...f, active: v })} label="Active" />Active — can sign in and be assigned work</label>
       </div>
     </Modal>

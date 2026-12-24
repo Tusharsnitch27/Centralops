@@ -20,65 +20,33 @@ export function processingWeekday(tat: string | null): string | null {
   return /AM/i.test(m![2]!) ? DAYS[(i + 6) % 7]! : DAYS[i]!;
 }
 
+type Placement = "WITHIN_SLA" | "EARLY_CREATION" | "BREACHED";
+/** A store's rulebook row for one order type: order day ("Friday"), cutoff ("Monday 9 AM") and handover slot ("Monday 6 PM"). */
+export interface StoreRule { orderDay: string | null; cutoff: string | null; tat: string | null }
+const dayIndex = (name: string | null | undefined) => DAYS.findIndex((d) => d.toLowerCase() === name?.trim().toLowerCase());
 /**
- * Store-order placement against the rulebook cutoff ("Wednesday 9 AM"), Central Ops' rule (Malhar, 25 Nov 2026), measured to the next cutoff on or
- * after the order day (retail_journey_spine's ORDER_CUTOFF_TS): within 48 hours before it = WITHIN_SLA (the rulebook window); 48–72 hours = EARLY_CREATION
- * (out of the window, moved forward in the scenario); after it, or more than 72 hours before (placed after the previous cutoff) = BREACHED. No rule → null.
- * PLACEMENT_SQL is the same rule in Snowflake; keep the two in step.
+ * One store order against its rulebook row. Its cutoff is the first one on or after the day it was placed (retail_journey_spine's ORDER_CUTOFF_TS).
+ *  on   the shift the warehouse works it: the handover slot that follows the cutoff ("Monday 5 AM" = Sunday's shift). A slot the sheet puts before its own
+ *       cutoff can't be right, so the work goes on the cutoff day.
+ *  sla  placed by the cutoff and not before the rulebook's order day, or within 48 hours of the cutoff = WITHIN_SLA. Friday is the order day for Saturday, Sunday
+ *       and Monday cutoffs, so those are on time. Up to 72 hours before = EARLY_CREATION, anything else = BREACHED.
+ * No usable rule = null.
  */
-export const PLACEMENT_SQL = `CASE WHEN ORDER_CUTOFF_TS IS NULL OR ORDER_TIMESTAMP IS NULL THEN NULL
-  WHEN DATEDIFF('minute', ORDER_TIMESTAMP, ORDER_CUTOFF_TS) < 0 OR DATEDIFF('minute', ORDER_TIMESTAMP, ORDER_CUTOFF_TS) > 4320 THEN 'BREACHED'
-  WHEN DATEDIFF('minute', ORDER_TIMESTAMP, ORDER_CUTOFF_TS) <= 2880 THEN 'WITHIN_SLA' ELSE 'EARLY_CREATION' END`;
-export function placementSla(orderTs: string, rule: { cutoff: string | null } | null): "WITHIN_SLA" | "EARLY_CREATION" | "BREACHED" | null {
-  const m = /^(\w+day) (\d{1,2})(?::(\d{2}))? ?(AM|PM)$/i.exec(rule?.cutoff?.trim() ?? "");
-  const t = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(orderTs);
-  const ci = m ? DAYS.findIndex((d) => d.toLowerCase() === m[1]!.toLowerCase()) : -1;
-  if (ci < 0 || !t) return null;
-  const ahead = (ci - new Date(`${t[1]}T00:00:00Z`).getUTCDay() + 7) % 7;
-  const cut = ((+m![2]! % 12) + (/PM/i.test(m![4]!) ? 12 : 0)) * 60 + +(m![3] ?? 0);
-  const before = ahead * 1440 + cut - (+t[2]! * 60 + +t[3]!); // minutes from the order to its cutoff
-  return before < 0 || before > 4320 ? "BREACHED" : before <= 2880 ? "WITHIN_SLA" : "EARLY_CREATION";
+export function rulebookSlot(orderTs: string, rule: StoreRule | null | undefined): { on: string; sla: Placement } | null {
+  const m = /^(\w+day) (\d{1,2})(?::(\d{2}))? ?(AM|PM)$/i.exec(rule?.cutoff?.trim() ?? ""), t = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(orderTs);
+  const cut = dayIndex(m?.[1]), work = dayIndex(processingWeekday(rule?.tat ?? null));
+  if (!m || !t || cut < 0 || work < 0) return null;
+  const ahead = (cut - dayIndex(weekdayOf(t[1]!)) + 7) % 7, wait = (work - cut + 7) % 7;
+  const on = new Date(Date.parse(`${t[1]}T00:00:00Z`) + (ahead + (wait > 4 ? 0 : wait)) * 864e5).toISOString().slice(0, 10);
+  const at = ((+m[2]! % 12) + (/PM/i.test(m[4]!) ? 12 : 0)) * 60 + +(m[3] ?? 0), before = ahead * 1440 + at - (+t[2]! * 60 + +t[3]!); // minutes from the order to its cutoff
+  const open = dayIndex(rule!.orderDay), window = open < 0 ? 2880 : Math.max(2880, ((cut - open + 7) % 7) * 1440 + at);
+  return { on, sla: before < 0 ? "BREACHED" : before <= window ? "WITHIN_SLA" : before <= 4320 ? "EARLY_CREATION" : "BREACHED" };
 }
 
-/** The nearest `weekday` on or after `orderDate` (forward) or on or before it (back), within 6 days; an unknown weekday leaves the date as it is. */
-export function retimeToWeekday(orderDate: string, weekday: string, dir: "forward" | "back"): string {
-  const i = DAYS.findIndex((d) => d.toLowerCase() === weekday.trim().toLowerCase());
-  if (i < 0) return orderDate;
-  const d = new Date(`${orderDate}T00:00:00Z`), cur = d.getUTCDay();
-  d.setUTCDate(d.getUTCDate() + (dir === "forward" ? (i - cur + 7) % 7 : -((cur - i + 7) % 7)));
-  return d.toISOString().slice(0, 10);
-}
-
-type Placement = "WITHIN_SLA" | "EARLY_CREATION" | "BREACHED" | null;
-export interface StoreOrders { day: string; site: "South" | "North"; tat: string | null; sla: Placement | string; qty: number }
-
-/** "Rulebook followed": early orders move forward to their slot's next processing weekday, breached ones back to the last one (≤ 6 days); WITHIN_SLA,
- *  no-rule (null) and no-slot orders keep their day. Received per day × site within [from, to] (other fields null). */
-export function retimeOrders(orders: StoreOrders[], from: string, to: string): DayRow[] {
-  const by = new Map<string, number>();
-  for (const o of orders) {
-    const wd = o.sla === "EARLY_CREATION" || o.sla === "BREACHED" ? processingWeekday(o.tat) : null;
-    const day = wd ? retimeToWeekday(o.day, wd, o.sla === "EARLY_CREATION" ? "forward" : "back") : o.day;
-    if (day >= from && day <= to) by.set(`${o.site}|${day}`, (by.get(`${o.site}|${day}`) ?? 0) + o.qty);
-  }
-  return [...by].map(([k, qty]) => { const [s, d] = k.split("|") as ["South" | "North", string];
-    return { day: d, site: s, projected: null, received: qty, processed: null, issues: null, presentHeads: null, overlay: null }; });
-}
-
-/** Store orders placed in the rulebook window (≤ 48 hours before the cutoff), % of the units judged (WITHIN ÷ flagged units); no-rule (null) units are not judged. */
+/** Store orders placed in the rulebook window (rulebookSlot), % of the units judged (WITHIN ÷ flagged units); no-rule (null) units are not judged. */
 export function placementShare(rows: { sla: string | null; qty: number }[]) {
   const judged = rows.filter((r) => r.sla != null).reduce((a, r) => a + r.qty, 0), within = rows.filter((r) => r.sla === "WITHIN_SLA").reduce((a, r) => a + r.qty, 0);
   return judged ? { overlay: (100 * within) / judged, overlayBase: judged } : { overlay: null, overlayBase: null };
-}
-
-/** The scenario's saving in two parts over the same periods: staffing = Σ(as placed − rulebook) heads' ₹ over periods with both; freight =
- *  Σ cross-zone ₹ of those periods (null when any is missing). Total and per unit only when both parts exist. */
-export function scenarioDelta(pairs: { asIsCost: number; cost: number }[], freight: (number | null)[], units: number | null) {
-  const deltaManpower = pairs.length ? pairs.reduce((a, p) => a + p.asIsCost - p.cost, 0) : null;
-  const deltaFreight = freight.length && freight.every((x) => x != null) ? freight.reduce<number>((a, x) => a + x!, 0) : null;
-  const deltaRupees = deltaManpower == null || deltaFreight == null ? null : deltaManpower + deltaFreight;
-  const per = (x: number | null) => (x == null || !units ? null : x / units);
-  return { deltaManpower, deltaFreight, deltaRupees, manpowerPerUnit: per(deltaManpower), deltaPerUnit: per(deltaRupees) };
 }
 
 /** A month's ₹ shared to part of the month by units: ₹ × window units ÷ month units; null when either is unknown or the month has none. */

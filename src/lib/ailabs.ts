@@ -13,7 +13,7 @@ const PATH = "/auth/ailabs";
 const SID_RE = /^[A-Za-z0-9_-]{16,128}$/;
 const CHECK_EVERY_S = 60, GRACE_S = 300, SESSION_S = 12 * 3600;
 const nowS = () => Date.now() / 1000;
-/** ACCESS_OWNER: name and email of whoever decides on access; requests are emailed to them. */
+/** ACCESS_OWNER: name and email of whoever decides on access. */
 export const owner = () => process.env.ACCESS_OWNER?.trim() || "the app's admin";
 
 export type Who = { email: string; name: string; sid: string; until: number };
@@ -207,11 +207,9 @@ export async function logSignin(email: string, action: string): Promise<void> {
   }
 }
 
-/** GET /activity: sign-ins and the app's own change history. ACTIVITY_OWNERS only, matched on the email AI Labs verified. */
-export async function activityPage(req: Request, sid: string | undefined): Promise<Response> {
-  const [me] = sid ? await sql<{ email: string }>("SELECT email FROM ailabs_sessions WHERE sid = $1", [sid]) : [];
-  const owners = (process.env.ACTIVITY_OWNERS ?? "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-  if (!me || !owners.includes(me.email)) return new Response("Not found", { status: 404 });
+/** GET /activity: sign-ins and the app's own change history. Admins of this app only; the route says whether this is one. */
+export async function activityPage(req: Request, admin: boolean): Promise<Response> {
+  if (!admin || !ailabsOn()) return new Response("Not found", { status: 404 });
   const p = new URL(req.url).searchParams;
   const get = (k: string) => (p.get(k) ?? "").trim().slice(0, 100);
   const day = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(get(k)) && !Number.isNaN(Date.parse(get(k))) ? get(k) : "");

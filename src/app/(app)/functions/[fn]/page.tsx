@@ -1,12 +1,16 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FunctionsHeader } from "@/components/functions/FunctionsHeader";
 import { FunctionPanel, type FnChartPoint } from "@/components/aop/functions/FunctionChart";
 import { n0, Section } from "@/components/aop/processing/bits";
-import { entitledUser } from "@/server/auth/grants";
+import { costScopeOf } from "@/server/auth/grants";
+import { seesFn } from "@/server/auth/scope";
+import { requireUser } from "@/server/auth";
 import { NoAccess } from "@/components/ui";
 import { dayOnDay } from "@/server/functions/dayOnDay";
 import { OwnerCosts } from "@/components/functions/OwnerCosts";
+import { StoreFreight } from "@/components/functions/StoreFreight";
+import { FreightStrip } from "@/components/functions/FreightStrip";
+import { freightCost } from "@/server/functions/freight";
 import { OwnerTrend } from "@/components/functions/OwnerTrend";
 import { GapTable, SlaTable } from "@/components/functions/methodology";
 import { sumAll } from "@/server/functions/overviewMath";
@@ -20,26 +24,25 @@ import { dayRange, fnHref, fnOfSlug, OWNERS, parseMode, parseSite } from "@/lib/
 import { heads1 as hc, inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
-type SP = { site?: string; mode?: string; scenario?: string; cycle?: string; from?: string; to?: string };
+type SP = { site?: string; mode?: string; cycle?: string; from?: string; to?: string };
 export async function generateMetadata({ params }: { params: Promise<{ fn: string }> }) {
   const slug = (await params).fn;
   if (Object.hasOwn(OWNERS, slug)) return { title: "Cost Control · " + OWNERS[slug]!.label };
   const fn = fnOfSlug(slug);
   return { title: fn ? `Cost Control · ${FN[fn].label}` : "Cost Control" };
 }
-const RECEIVED: Record<FnKey, string> = { inwards: "Received", b2c_shopify: "Orders", b2c_marketplace: "Orders", b2b_retail: "Store orders", b2b_marketplace: "Orders", b2c_returns: "Returns received (packets)", b2b_returns: "Received" };
+const RECEIVED: Record<FnKey, string> = { inwards: "Received", b2c_shopify: "Orders", b2c_marketplace: "Orders", b2b_retail: "Store orders placed", b2b_marketplace: "Orders", b2c_returns: "Returns received (packets)", b2b_returns: "Received" };
 const OVERLAY: Partial<Record<FnKey, string>> = { b2c_shopify: "Within SLA", b2c_marketplace: "Within SLA", b2b_retail: "Ordered in rulebook window" };
 
 /** Functions › one function: team cost against the staff cost of the projected volume (tiles, trend, who answers for the difference), then what explains it,
- *  and the category split. Filters (site, view, cycle, Rulebook scenario) live in the query string. */
+ *  and the category split. Filters (site, view, cycle) live in the query string. */
 export default async function FunctionPage({ params, searchParams }: { params: Promise<{ fn: string }>; searchParams: Promise<SP> }) {
-  if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
-  const [{ fn: slug }, sp] = await Promise.all([params, searchParams]);
-  const fn = fnOfSlug(slug);
+  const [{ fn: slug }, sp, scope] = await Promise.all([params, searchParams, requireUser().then((u) => costScopeOf(u.id))]);
+  const fn = fnOfSlug(slug), only = scope.full ? undefined : scope.fns; // a function owner: their pages, no links to the rest
+  if (fn ? !seesFn(scope, fn) : !scope.full) return <NoAccess what={fn ? `${FN[fn].label} costs` : "Cost Control"} />;
 
   const site: FnSite = parseSite(sp.site), mode: FnMode = parseMode(sp.mode);
-  const rulebook = fn === "b2b_retail" && sp.scenario === "1";
-  const q = { site, mode, cycle: sp.cycle, scenario: rulebook ? "1" : undefined, from: sp.from, to: sp.to };
+  const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to };
   const range = mode === "day" ? dayRange(sp.from, sp.to) : undefined, win = fnWindow(mode, range);
   const subtitle = `${fmtDate(win.from)} to ${fmtDate(win.to)}`;
   const premium = (cats: CategoryView | null) => {
@@ -53,79 +56,58 @@ export default async function FunctionPage({ params, searchParams }: { params: P
     const owner = OWNERS[slug]!;
     const showRetail = owner.functions.includes("b2b_retail");
     const showShopify = slug === "b2c-dispatch";
-    const [daily, retail, shopify, categories] = await Promise.all([
+    const [daily, retail, shopify, categories, freights] = await Promise.all([
       dayOnDay(site, win.from, win.to),
       showRetail ? functionView("b2b_retail", site, mode, range) : null,
       showShopify ? functionView("b2c_shopify", site, mode, range) : null,
       showShopify ? categoryView("b2c_shopify", site, win.months) : null,
+      Promise.all(owner.functions.map(async (k) => ({ k, f: await freightCost(k, site, win.months) }))),
     ]);
     return <>
       <FunctionsHeader active="overview" owner={slug} q={q} title={owner.label} subtitle={subtitle} />
       <OwnerCosts daily={daily} functions={owner.functions} owner={slug} retail={retail} shopify={shopify} premium={premium(categories)} q={q}
-        trend={owner.functions.length ? <OwnerTrend daily={daily} functions={owner.functions} mode={mode} /> : null} />
+        trend={owner.functions.length ? <><OwnerTrend daily={daily} functions={owner.functions} mode={mode} />{!owner.external && freights.map(({ k, f }) => f && <FreightStrip key={k} f={f} fn={k} label={FN[k].label} />)}</> : null} />
     </>;
   }
   // By category needs only the window's months, so it starts with functionView instead of after it
   const wm = fnWindow("month").months; // month-view table: heads and ₹ are the month points
-  const [view, cats, otypes, daily] = await Promise.all([functionView(fn, site, mode, range), categoryView(fn, site, win.months),
-    mode === "month" ? orderTypeView(fn, site, wm) : Promise.resolve(null), dayOnDay(site, win.from, win.to)]);
-  const href = (o: { scenario?: string }) => fnHref(fn, { ...q, ...o });
+  const [view, cats, otypes, daily, freight] = await Promise.all([functionView(fn, site, mode, range), categoryView(fn, site, win.months),
+    mode === "month" ? orderTypeView(fn, site, wm) : Promise.resolve(null), dayOnDay(site, win.from, win.to), freightCost(fn, site, win.months)]);
 
   const label = (key: string) => (mode === "day" ? fmtDate(key) : fmtMonth(key));
-  const moved = rulebook && view.scenario ? new Map(view.scenario.points.map((p) => [p.key, p.received])) : null;
-  const need = rulebook && view.scenario ? new Map(view.scenario.needed.map((x) => [x.key, x])) : null;
-  const data: FnChartPoint[] = view.points.map((p) => ({ label: label(p.key), projected: p.projected, received: moved ? moved.get(p.key) ?? null : p.received,
+  const lg = new Map(freight?.months.map((m) => [m.month, m])); // carriers bill by month: a day shows its month's rate
+  const data: FnChartPoint[] = view.points.map((p) => { const b = lg.get(`${p.key.slice(0, 7)}-01`), f = fn === "b2b_retail" && b?.from ? undefined : b; return { label: label(p.key), projected: p.projected, received: p.received,
     processed: p.processed, issues: p.issues, idealHeads: p.idealHeads, actualHeads: p.actualHeads, costPerUnit: p.costPerUnit, idealCostPerUnit: p.idealCostPerUnit, overlay: p.overlay, roster: p.roster, planCost: p.planCost, actualCost: p.actualCost, planHeads: p.planHeads, planCostPerUnit: p.planCostPerUnit,
-    ...(need ? { neededAsIs: need.get(p.key)?.asIsHeads ?? null, neededRulebook: need.get(p.key)?.heads ?? null, asPlaced: p.received } : {}) }));
+    lgFwd: f?.fwd, lgRto: f?.rto, lgRet: f?.ret, lgTotal: f?.total, lgFrom: f?.from ? fmtMonth(f.from) : null }; });
+
+  const sla = <Section open title="SLA and team size" sub="What is measured now, and the team a different SLA would need"><SlaTable fn={fn} p={view.pointers} />
+          {view.prepack.map((x) => <p key={x} className="px-4 pb-2.5 text-[12.5px] text-ink-2">Pre-packs: {x}</p>)}</Section>;
 
   return (
     <div className="animate-fade-in">
-      <FunctionsHeader active={fn} q={q} title={FN[fn].label}
+      <FunctionsHeader active={fn} q={q} only={only} title={FN[fn].label}
         subtitle={mode === "day" ? `${fmtDate(win.from)} to ${fmtDate(win.to)}` : "Financial year to date"} />
 
-      <OwnerCosts daily={daily} functions={[fn]} q={q} retail={fn === "b2b_retail" ? view : null}
-        shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={
-          <section aria-label="Trend" className="card mb-3 px-4 py-3">
-            <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day"
-              received={moved ? "Store orders on rulebook days" : RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} />
-            {fn === "b2b_retail" && view.scenario && (
-              <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-[12.5px]">
-                <div className="seg" role="group" aria-label="Rulebook scenario">
-                  <Link href={href({ scenario: undefined })} scroll={false} data-on={!rulebook} aria-current={rulebook ? undefined : "true"} className="seg-item">As is</Link>
-                  <Link href={href({ scenario: "1" })} scroll={false} data-on={rulebook} aria-current={rulebook ? "true" : undefined} className="seg-item">Rulebook followed</Link>
-                </div>
-                {rulebook && <Scenario s={view.scenario} />}
-              </div>
-            )}
-          </section>} />
+      <nav aria-label="On this page" className="sticky top-14 z-20 -mx-1 mb-3 flex flex-wrap gap-1.5 bg-canvas px-1 py-2 text-[12.5px]">
+        {(fn === "b2b_retail" ? [["trend", "Trend"], ["freight", "Store freight"], ["sla", "SLA and team size"], ["causes", "Who answers"]]
+          : [...(freight ? [["logistics", "Logistics cost"]] : []), ["trend", "Trend"], ["causes", "Who answers"], ["sla", "SLA and details"]]).map(([id, name]) => <a key={id} href={`#${id}`} className="rounded-full border border-line bg-surface px-3 py-1 text-ink-2 transition-colors hover:border-ink-3 hover:text-ink">{name}</a>)}
+      </nav>
+      <OwnerCosts daily={daily} functions={[fn]} q={q} linked={!only} retail={fn === "b2b_retail" ? view : null}
+        shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={(work) =>
+          <>{freight && fn !== "b2b_retail" && <FreightStrip f={freight} fn={fn} linked={!only} />}
+          <section id="trend" aria-label="Trend" className="card mb-3 scroll-mt-28 px-4 py-3">
+            <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day" received={RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} overlayOff={fn === "b2b_retail"} freight={freight} costChart={fn !== "b2b_retail"} />
+          </section>
+          {fn === "b2b_retail" ? <StoreFreight site={site} window={win.months}>{work}<div id="sla" className="mb-3 scroll-mt-28">{sla}</div></StoreFreight> : work}</>} />
 
-      <div className="space-y-3">
-        <Section open title="SLA and team size" sub="What is measured now, and the team a different SLA would need"><SlaTable fn={fn} p={view.pointers} />
-          {view.prepack.map((x) => <p key={x} className="px-4 pb-2.5 text-[12.5px] text-ink-2">Pre-packs: {x}</p>)}</Section>
-        {view.logisticsGap && <Section title="Freight difference" sub="Freight only. Not part of staffing"><GapTable title="Cause" parts={view.logisticsGap} /></Section>}
+      <div id={fn === "b2b_retail" ? undefined : "sla"} className="scroll-mt-28 space-y-3">
+        {fn !== "b2b_retail" && sla}
+        {view.logisticsGap && fn !== "b2b_retail" && <Section title="Freight difference" sub={`Freight only. Not part of staffing${view.crossZone?.missing ? `. No carrier bill for ${view.crossZone.missing}` : ""}`}><GapTable title="Cause" parts={view.logisticsGap} /></Section>}
         {(view.explain.notes.length > 0 || view.explain.adhoc.length > 0 || view.explain.sharedTeam) && <Explain e={view.explain} />}
         {cats && <Categories c={cats} fn={fn} />}
         {otypes && <OrderTypes items={otypes} points={view.points} />}
       </div>
     </div>
-  );
-}
-
-/** As is vs rulebook followed: the most heads the store orders needed in any period, and ₹ summed over periods with both figures. */
-function Scenario({ s }: { s: NonNullable<Awaited<ReturnType<typeof functionView>>["scenario"]> }) {
-  // heads: the as-placed peak period and the rulebook-days heads of that same period; ₹ summed over periods with both
-  const peak = s.needed.filter((x) => x.asIsHeads != null).reduce<(typeof s.needed)[number] | null>((a, x) => (a && a.asIsHeads! >= x.asIsHeads! ? a : x), null);
-  const both = s.needed.filter((x) => x.asIsCost != null && x.cost != null);
-  const asIs = both.length ? both.reduce((a, x) => a + x.asIsCost!, 0) : null, rb = both.length ? both.reduce((a, x) => a + x.cost!, 0) : null;
-  const lm = (x: number) => `${inr(Math.abs(x))} ${x >= 0 ? "less" : "more"}`;
-  return (
-    <span className="tabular text-ink-2">
-      People for store orders, as placed: {hc(peak?.asIsHeads)}{peak ? ` in ${fmtMonth(peak.key)}` : ""}, {inr(asIs)}. On rulebook days: {hc(peak?.heads)}, {inr(rb)}
-      <span className="block">
-        Sized to the peak: {s.deltaManpower == null ? "—" : `${lm(s.deltaManpower)}${s.manpowerPerUnit == null ? "" : ` (₹${Math.abs(s.manpowerPerUnit).toFixed(2)} per unit)`}`}
-        {" · "}Cross-zone freight: {s.deltaFreight != null ? lm(s.deltaFreight) : s.freightMissing ? `not available for ${s.freightMissing}` : "—"}
-      </span>
-    </span>
   );
 }
 

@@ -1,13 +1,13 @@
-// What approving an access request means in this app, and how it sends mail.
+// What approving an access request means in this app.
 import "server-only";
 import { getUser } from "@/server/auth";
 import { one } from "@/server/db";
 import { updateUserAccess } from "@/server/settings/actions";
-import { emailConfig } from "@/server/weekly/delivery";
-import { esc } from "./ailabs";
 
 export const CHOICES: [string, string][] = [["viewer", "Viewer (read-only)"], ["owner", "Owner"], ["leadership", "Leadership (read-only)"], ["pm", "Program manager"]];
-export const HINT = "Approve someone who already has a Central Ops account under a name with no email by adding the email to that account in Settings › Users instead.";
+/** Where admins manage people: requests wait there. */
+export const USERS_PAGE = "/settings?tab=users";
+export const HINT = "Already in the list below without an email? Decline here and add this email to their account instead. Cost and S&OP access is still given per person below.";
 
 export async function adminEmail(): Promise<string | null> {
   const u = await getUser();
@@ -21,17 +21,4 @@ export async function grant(email: string, role: string): Promise<string | null>
   if (u.active) return null;
   const r = await updateUserAccess(u.id, { role, active: true });
   return r.ok ? null : r.error;
-}
-
-/** The email webhook set up under Settings › Integrations. */
-export async function sendMail(to: string, subject: string, text: string): Promise<boolean> {
-  const { webhookUrl, secret } = await emailConfig();
-  if (!webhookUrl) return false;
-  const r = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...(secret ? { "x-central-ops-secret": secret } : {}) },
-    body: JSON.stringify({ event: "access_request", to, cc: "", subject, html: esc(text).replace(/\n/g, "<br>"), from_name: "Central Ops", attachments: [] }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  return r.ok;
 }

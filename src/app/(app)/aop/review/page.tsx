@@ -3,7 +3,8 @@ import { ButtonLink, EmptyState } from "@/components/ui";
 import { AopHeader, cycleQs } from "@/components/aop/AopNav";
 import { ReviewTable } from "@/components/aop/ReviewTable";
 import { VarianceGrid } from "@/components/aop/VarianceGrid";
-import { requireUser, canManage } from "@/server/auth";
+import { canManage } from "@/server/auth";
+import { requireAop } from "@/server/auth/grants";
 import { editableItemIds, listCycles, loadModel, resolveCycle } from "@/server/aop/model";
 import { summaryTree } from "@/server/aop/summaryData";
 import { monShort } from "@/server/aop/calc";
@@ -13,7 +14,7 @@ export const metadata = { title: "AOP · Review" };
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ cycle?: string; period?: string; mine?: string }> }) {
   const sp = await searchParams;
-  const user = await requireUser();
+  const user = await requireAop();
   const [cycles, cycle] = await Promise.all([listCycles(), resolveCycle(sp.cycle)]);
   if (!cycle) return <EmptyState title="No operating plan yet" action={<ButtonLink href="/aop/import" variant="primary">Import plan</ButtonLink>} />;
   const m = (await loadModel(cycle.id))!;

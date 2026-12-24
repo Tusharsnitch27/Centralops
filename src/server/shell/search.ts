@@ -5,8 +5,8 @@ import { visibleSql } from "../org/queries";
 export interface SearchHit { type: string; id: string; title: string; subtitle: string | null; href: string }
 
 /** Global search across work objects (ILIKE; natural-language search can layer on later). */
-/** `scope`: whose tasks the searcher may see (null = all). */
-export async function search(term: string, limit = 6, scope: { me: string; ids: string[] } | null = null): Promise<SearchHit[]> {
+/** `scope`: whose tasks the searcher may see (null = all). `aop`: whether AOP lines show. */
+export async function search(term: string, limit = 6, scope: { me: string; ids: string[] } | null = null, aop = true): Promise<SearchHit[]> {
   const t = term.trim();
   if (t.length < 2) return [];
   const like = `%${t.replace(/[%_]/g, (m) => `\\${m}`)}%`;
@@ -22,7 +22,7 @@ export async function search(term: string, limit = 6, scope: { me: string; ids: 
      union all
      (select 'risk', id::text, title, mitigation, '/risks?focus=' || id from risks where title ilike $1 or description ilike $1 limit $2)
      union all
-     (select 'aop_item', i.id::text, i.name, s.name, '/aop/plan?item=' || i.id from aop_items i join aop_sections s on s.id = i.section_id where i.name ilike $1 or s.name ilike $1 limit $2)`,
-    [like, limit, num ?? "-1", scope?.ids ?? null, scope?.me ?? null],
+     (select 'aop_item', i.id::text, i.name, s.name, '/aop/plan?item=' || i.id from aop_items i join aop_sections s on s.id = i.section_id where $6 and (i.name ilike $1 or s.name ilike $1) limit $2)`,
+    [like, limit, num ?? "-1", scope?.ids ?? null, scope?.me ?? null, aop],
   );
 }

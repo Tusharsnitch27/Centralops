@@ -1,8 +1,9 @@
 import { cookies } from "next/headers";
 import { SignInAgainOn401 } from "@/components/ailabs-client";
 import { ailabsOn } from "@/lib/ailabs-switch";
+import { waitingCount } from "@/lib/ailabs-access";
 import { requireUser } from "@/server/auth";
-import { canCostControl, canPackagingStock } from "@/server/auth/grants";
+import { canAop, canPackagingStock, costScopeOf } from "@/server/auth/grants";
 import { navCounts } from "@/server/shell/counts";
 import { Topbar } from "@/components/shell/Topbar";
 import { BottomNav, NavRail } from "@/components/shell/NavRail";
@@ -14,8 +15,9 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const [counts, jar, cost, pstock] = await Promise.all([navCounts(user), cookies(), canCostControl(user), canPackagingStock(user)]);
-  const hide = [...(cost ? [] : ["/functions"]), ...(pstock ? [] : ["/packaging-stock"])];
+  const [counts, jar, cost, pstock, aop] = await Promise.all([navCounts(user), cookies(), costScopeOf(user.id), canPackagingStock(user), canAop(user)]);
+  if (user.role === "admin") counts.asking = await waitingCount();
+  const hide = [...(cost.fns.length ? [] : ["/functions"]), ...(pstock ? [] : ["/packaging-stock"]), ...(aop ? [] : ["/aop"])];
   return (
     <Toaster>
       {ailabsOn() && <SignInAgainOn401 param="next" />}

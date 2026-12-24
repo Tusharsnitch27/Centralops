@@ -1,41 +1,20 @@
 import "server-only";
 import { q } from "../db";
 import { memo } from "../memo";
-import type { StoreOrders } from "./aggregate";
 import { dearerWh, zoneClass } from "./math";
 import type { FnSite } from "./types";
 
 /**
- * B2B Retail: the "Rulebook followed" scenario (store orders re-timed to their rulebook day) and cross-zone freight from the LR file.
+ * B2B Retail: cross-zone freight from the LR file.
  * Stores match on upper(trim(store)); missing is null, never 0.
  */
 const sitesOf = (site: FnSite) => (site === "Both" ? ["South", "North"] : [site]);
 
-/**
- * Store orders per day × site × rulebook slot × placement flag (orders ±6 days around [from, to]), the slot from the rulebook upload in force
- * on the order date (FRESH → fresh slot, else RPL); retimeOrders moves the late ones. Stores not in that upload have no slot.
- * The upload in force is looked up once per order day (d), not per order, and the rulebook joined on its normalised store: the per-order
- * correlated lookup scanned fn_rulebook once for each of ~35k orders (FY, Both: 27.8 s on the local copy, 11–13 s on prod; now ~1 s).
- * Output identical to the per-order form on the local copy (FY Both, Oct–Nov South, last 30 days North). Two rulebook rows of one upload ×
- * site whose stores differ only in case or spacing resolve to the first by store (the old LIMIT 1 took either).
- */
-async function rulebookScenarioRaw(site: FnSite, from: string, to: string): Promise<StoreOrders[]> {
-  return q<StoreOrders>(
-    `with o as (select order_date, site, upper(trim(store)) as s, order_type like 'FRESH%' as fresh, placement_sla, quantity from fn_retail_order
-           where order_date between $1::date - 6 and $2::date + 6 and site = any($3::text[]) and quantity is not null),
-     up as materialized (select distinct upload_date as u from fn_rulebook),
-     d as (select x.d, (select max(u) from up where u <= x.d) as u from (select distinct order_date as d from o) x),
-     r as (select distinct on (upload_date, site, upper(trim(store))) upload_date, site, upper(trim(store)) as s, fresh_tat, rpl_tat
-           from fn_rulebook order by upload_date, site, upper(trim(store)), store)
-     select o.order_date::text as day, o.site, case when o.fresh then r.fresh_tat else r.rpl_tat end as tat, o.placement_sla as sla, sum(o.quantity)::float8 as qty
-     from o join d on d.d = o.order_date left join r on r.upload_date = d.u and r.site = o.site and r.s = o.s
-     group by 1, 2, 3, 4`, [from, to, sitesOf(site)]);
-}
-
 /** Store orders sent by a carrier with a billed charge: the LRs whose ₹ per item can be compared between sites (openings, own vehicle and unpriced LRs can't). */
-export const RETAIL_LR = "b.purpose in ('Retail fresh allocation', 'Retail replenishment') and b.mode <> 'Own vehicle' and b.freight > 0 and b.qty > 0";
+export const RETAIL_LR = "b.purpose in ('Retail fresh allocation', 'Retail replenishment') and b.mode <> 'Own vehicle' and b.share > 0 and b.items > 0";
 /** Those LRs with the store's zone, as `x`. */
-export const RETAIL_LANES = `(select b.lr, b.month, b.site, b.qty, b.freight, z.zone from lg_b2b b left join lg_zone z on z.key = b.store_key where b.month = any($1::date[]) and ${RETAIL_LR}) x`;
+/** lg_zone is read once: joined as a view, Postgres can work it out again for every LR (minutes instead of milliseconds). */
+export const RETAIL_LANES = `(with z as materialized (select key, zone from lg_zone) select b.month, b.site, b.items as qty, b.share as freight, z.zone from lg_b2b b left join z on z.key = b.store_key where b.month = any($1::date[]) and ${RETAIL_LR}) x`;
 
 /**
  * Cross-zone freight (North site → SOUTH-zone store, South site → NORTH-zone store), per (month, site, zone) lane from the LR file:
@@ -84,4 +63,3 @@ async function crossZoneRaw(site: FnSite, months: string[]) {
   return { crossUnits, unmappedUnits, rupees, unpriced, byMonth, eastWest };
 }
 export const crossZone = memo(crossZoneRaw);
-export const rulebookScenario = memo(rulebookScenarioRaw);

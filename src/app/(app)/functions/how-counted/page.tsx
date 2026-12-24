@@ -2,21 +2,23 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { NoAccess, PageHeader } from "@/components/ui";
 import { FunctionRules, StaffingRules } from "@/components/functions/methodology";
-import { entitledUser } from "@/server/auth/grants";
+import { costScopeOf } from "@/server/auth/grants";
+import { seesFn } from "@/server/auth/scope";
+import { requireUser } from "@/server/auth";
 import { functionView, fnWindow } from "@/server/functions/view";
 import { FN, type FnKey } from "@/server/functions/types";
 import { fmtDate } from "@/lib/dates";
 import { dayRange, fnHref, fnOfSlug, OWNERS, ownerHref, parseMode, parseSite } from "@/lib/functions";
 
 export const metadata = { title: "Cost Control · How figures are counted" };
-type SP = { for?: string; site?: string; mode?: string; cycle?: string; from?: string; to?: string; scenario?: string };
+type SP = { for?: string; site?: string; mode?: string; cycle?: string; from?: string; to?: string };
 
 /** One help page for every Cost Control view (?for=<function, owner or overview>): the rules, plus the data notes for the same site and dates. */
 export default async function HowCountedPage({ searchParams }: { searchParams: Promise<SP> }) {
-  if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
-  const sp = await searchParams;
+  const sp = await searchParams, scope = await costScopeOf((await requireUser()).id), asked = fnOfSlug(sp.for ?? "");
+  if (asked ? !seesFn(scope, asked) : !scope.full) return <NoAccess what="Cost Control" />;
   const site = parseSite(sp.site), mode = parseMode(sp.mode), range = mode === "day" ? dayRange(sp.from, sp.to) : undefined, win = fnWindow(mode, range);
-  const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to, scenario: sp.scenario };
+  const q = { site, mode, cycle: sp.cycle, from: sp.from, to: sp.to };
   const topic = sp.for ?? "overview", fn = fnOfSlug(topic), owner = !fn && Object.hasOwn(OWNERS, topic) ? OWNERS[topic]! : null;
   const label = fn ? FN[fn].label : owner ? owner.label : "Overview";
   const back = fn ? fnHref(fn, q) : owner ? ownerHref(topic, q) : fnHref(null, q);

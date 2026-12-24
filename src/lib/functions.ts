@@ -30,8 +30,8 @@ export const ownerHref = (slug: string, q: FnQuery) => fnHref(null, q).replace("
 /** The help page for a view, carrying its filters so Return goes back to the same site and dates. */
 export const howHref = (slug: string, q: FnQuery) => { const s = fnHref(null, { ...q, dod: undefined }).split("?")[1]; return `/functions/how-counted?for=${slug}${s ? `&${s}` : ""}`; };
 
-export interface FnQuery { site?: FnSite; mode?: FnMode; cycle?: string; scenario?: string; dod?: string; from?: string; to?: string }
-/** Link to the overview (fn = null) or a function, keeping site, mode and cycle; the Rulebook scenario only on B2B Retail. Defaults are left out. */
+export interface FnQuery { site?: FnSite; mode?: FnMode; cycle?: string; dod?: string; from?: string; to?: string }
+/** Link to the overview (fn = null) or a function, keeping site, mode and cycle. Defaults are left out. */
 export function fnHref(fn: FnKey | null, q: FnQuery) {
   const p = new URLSearchParams();
   if (q.site && q.site !== "Both") p.set("site", q.site);
@@ -39,7 +39,6 @@ export function fnHref(fn: FnKey | null, q: FnQuery) {
   if (q.cycle) p.set("cycle", q.cycle);
   if (q.mode !== "month" && q.from && q.to) { p.set("from", q.from); p.set("to", q.to); } // day view range; the default (last 30 days) is left out
   if (fn == null && q.dod && q.dod !== "cost") p.set("dod", q.dod); // overview's day-on-day measure
-  if (fn === "b2b_retail" && q.scenario === "1") p.set("scenario", "1");
   const s = p.toString();
   return `/functions${fn ? `/${slugOf(fn)}` : ""}${s ? `?${s}` : ""}`;
 }

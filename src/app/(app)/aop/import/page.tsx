@@ -1,7 +1,8 @@
 import { Card, CardHeader } from "@/components/ui";
 import { AopHeader } from "@/components/aop/AopNav";
 import { ImportWizard } from "@/components/aop/ImportWizard";
-import { requireUser, canManage } from "@/server/auth";
+import { canManage } from "@/server/auth";
+import { requireAop } from "@/server/auth/grants";
 import { listCycles, loadModel, resolveCycle } from "@/server/aop/model";
 import { listImports, listTemplates } from "@/server/aop/queries";
 import { q } from "@/server/db";
@@ -11,7 +12,7 @@ export const metadata = { title: "AOP · Import" };
 
 export default async function ImportPage({ searchParams }: { searchParams: Promise<{ cycle?: string }> }) {
   const sp = await searchParams;
-  const user = await requireUser();
+  const user = await requireAop();
   const [cycles, cycle, templates, imports, cycleOpts] = await Promise.all([
     listCycles(), resolveCycle(sp.cycle), listTemplates(), listImports(),
     q<{ id: string; name: string; fy_start: string; kind: string }>(`select id, name, fy_start, kind from aop_cycles order by (status = 'active') desc, fy_start desc`),

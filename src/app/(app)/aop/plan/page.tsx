@@ -1,7 +1,8 @@
 import { ButtonLink, EmptyState } from "@/components/ui";
 import { AopHeader } from "@/components/aop/AopNav";
 import { PlanGrid, type GridRow } from "@/components/aop/PlanGrid";
-import { requireUser, canManage } from "@/server/auth";
+import { canManage } from "@/server/auth";
+import { requireAop } from "@/server/auth/grants";
 import { editableItemIds, listCycles, loadModel, resolveCycle, sectionOwner, type Metrics, type SectionNode } from "@/server/aop/model";
 import { monLabel } from "@/server/aop/calc";
 
@@ -14,7 +15,7 @@ const pick = (m: Metrics) => ({
 
 export default async function PlanPage({ searchParams }: { searchParams: Promise<{ cycle?: string; item?: string; fn?: string; measure?: string; mine?: string }> }) {
   const sp = await searchParams;
-  const user = await requireUser();
+  const user = await requireAop();
   const [cycles, cycle] = await Promise.all([listCycles(), resolveCycle(sp.cycle)]);
   if (!cycle) return <EmptyState title="No operating plan yet" action={<ButtonLink href="/aop/import" variant="primary">Import plan</ButtonLink>} />;
   const m = (await loadModel(cycle.id))!;

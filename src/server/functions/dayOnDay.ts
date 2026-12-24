@@ -1,5 +1,6 @@
 import "server-only";
-import { requireCostControl } from "../auth/grants";
+import { requireCostScope } from "../auth/grants";
+import { scopeDaily } from "../auth/scope";
 import { memo } from "../memo";
 import { q } from "../db";
 import { addDays, addMonths, monthStart } from "@/lib/dates";
@@ -52,8 +53,8 @@ async function planHeadsBy(sites: Site[], from: string, to: string, months: stri
 
 /** Actual vs needed heads and ₹ per function per day. ₹ = heads × the site-month rate (costBase), ₹ per item only over covered days (the Overview's rule). */
 export async function dayOnDay(site: FnSite, from: string, to: string): Promise<DodData> {
-  await requireCostControl(); // Cost Control entitlement: every page loader checks, not only the page
-  return dayOnDayData(site, from, to);
+  const scope = await requireCostScope(), d = await dayOnDayData(site, from, to); // the shared copy holds every function; a function owner gets only theirs
+  return scope.full ? d : scopeDaily(d, scope.fns);
 }
 const dayOnDayData = memo(async (site: FnSite, from: string, to: string): Promise<DodData> => {
   const sites = site === "Both" ? SITES : [site], months = monthsOf(from, to);

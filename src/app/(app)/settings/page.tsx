@@ -1,3 +1,4 @@
+import { AccessRequests } from "@/components/access-requests";
 import { PageHeader, Tabs } from "@/components/ui";
 import { requireUser, canManage } from "@/server/auth";
 import {
@@ -46,7 +47,7 @@ async function renderTab(tab: string, userId: string, isAdmin: boolean, manager:
   switch (tab) {
     case "users": {
       const [users, teams] = await Promise.all([listUsersAdmin(), listTeamsAdmin()]);
-      return <UsersAdmin users={users} teams={teams.map((t) => ({ id: t.id, name: t.name }))} today={today()} focus={focusUser} isAdmin={isAdmin} />;
+      return <><AccessRequests /><UsersAdmin users={users} teams={teams.map((t) => ({ id: t.id, name: t.name }))} today={today()} focus={focusUser} isAdmin={isAdmin} /></>;
     }
     case "org": {
       if (!isAdmin) return null;

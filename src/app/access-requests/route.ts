@@ -1,5 +1,7 @@
-import { accessRequests } from "@/lib/ailabs-access";
+import { decideAccess } from "@/lib/ailabs-access";
+import { USERS_PAGE } from "@/lib/ailabs-grant";
 export const dynamic = "force-dynamic";
 
-export const GET = (req: Request) => accessRequests(req);
-export const POST = GET;
+/** Signing in again after a timed-out Approve lands here. */
+export const GET = () => new Response(null, { status: 303, headers: { Location: USERS_PAGE } });
+export const POST = (req: Request) => decideAccess(req);
