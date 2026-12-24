@@ -4,10 +4,14 @@ import { AopHeader, carry, pickedMonth } from "@/components/aop/AopNav";
 import { ExpandRow } from "@/components/functions/ExpandRow";
 import { Bar, Drivers, FreightTiles, More, Mores, n0, Note, pc, r2, Table } from "@/components/functions/Freight";
 import { DirectionCost, type Leg, type Legs } from "@/components/functions/DirectionCost";
-import { CrossZone } from "@/components/functions/StoreFreight";
+import { CrossZone, purposeOf } from "@/components/functions/StoreFreight";
 import { LineTrend } from "@/components/functions/LineTrend";
 import { FilterRow, type Pick } from "@/components/functions/FilterRow";
-import { entitledUser } from "@/server/auth/grants";
+import { OwnerNav } from "@/components/functions/FunctionsHeader";
+import { costScopeOf } from "@/server/auth/grants";
+import { logisticsViews } from "@/server/auth/scope";
+import { requireUser } from "@/server/auth";
+import { parseMode, parseSite } from "@/lib/functions";
 import { listCycles, resolveCycle } from "@/server/aop/model";
 import { b2cRows, categoryRows, lrGroups, oneBoxSlab, rvpRows, shippedRows, zoneLanes, type LgSite, type LrGroup } from "@/server/aop/lgAnalysis";
 import { b2cBridge, lrSum, lrUsable, per, priceBridge, thinForward, type CourierRow } from "@/server/aop/lgMath";
@@ -33,21 +37,23 @@ type Shown = { site?: LgSite; picks: Pick[]; note?: string; body: ReactNode };
 /** Cost Control › Logistics: what carriers billed (pre-tax, before credit notes) for one month, and why it moved. Read across teams, so bill checks live in AOP › Data (lgChecks), not here. */
 export default async function LogisticsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  if (!(await entitledUser("cost_control"))) return <NoAccess what="Cost Control" />;
-  const view: View = VIEWS.find(([k]) => k === sp.view)?.[0] ?? "b2c";
+  const scope = await costScopeOf((await requireUser()).id), open = logisticsViews(scope), views = VIEWS.filter(([k]) => open.includes(k)); // a function owner: only their own carrier bills
+  const view: View | undefined = (VIEWS.find(([k]) => k === sp.view) ?? views[0])?.[0];
+  if (!view || !open.includes(view)) return <NoAccess what={scope.fns.length ? "these carrier bills" : "Cost Control"} />;
   const [cycles, cycle] = await Promise.all([listCycles(), resolveCycle(sp.cycle)]);
-  const data = view === "b2c" ? { b2c: await b2cRows() } : view === "b2b" ? { b2b: await lrGroups() } : { rvp: (await rvpRows()).filter((r) => (r.flow === "Marketplace") === (view === "marketplace")) };
+  const data = view === "b2c" ? { b2c: await b2cRows() } : view === "b2b" ? { b2b: (await lrGroups()).filter((r) => scope.full || purposeOf(r)) } /* a B2B Retail owner: store freight only, not quick commerce or transfers */ : { rvp: (await rvpRows()).filter((r) => (r.flow === "Marketplace") === (view === "marketplace")) };
   const all = uniq(Object.values(data)[0]!.map((r: { month: string }) => r.month));
   const want = pickedMonth(sp), last = all.at(-1), span = sp.span === "3" || sp.span === "all" ? sp.span : null, month = span ? last : want && all.includes(want) ? want : all.filter((m) => !want || m <= want).at(-1) ?? last;
   const href = (o: Record<string, string | undefined>) => { const p = new URLSearchParams({ ...carry(sp), view, ...(month && { month }), ...(span && { span }) }); for (const [k, v] of Object.entries(o)) if (v) p.set(k, v); else p.delete(k); return `/functions/logistics?${p}`; };
-  const header = <AopHeader analysis keep={sp} active="logistics" cycleId={cycle?.id ?? null} cycles={cycles} title="Logistics" subtitle="Carrier bills, before tax and credit notes. Budgets and booking status are in AOP."
-    sub={{ label: "Logistics", items: VIEWS.map(([k, label]) => ({ label, on: view === k, href: href({ view: k, ...(span ? { span } : { month: want ?? month }) }) })) }} />;
+  const header = <AopHeader analysis keep={sp} active="logistics" cycleId={cycle?.id ?? null} cycles={cycles} title="Logistics" subtitle={`Carrier bills, before tax and credit notes.${scope.full ? " Budgets and booking status are in AOP." : ""}`}
+    nav={scope.full ? undefined : <OwnerNav fns={scope.fns} active="logistics" q={{ site: parseSite(sp.site), mode: parseMode(sp.mode), cycle: sp.cycle, from: sp.from, to: sp.to }} />}
+    sub={{ label: "Logistics", items: views.map(([k, label]) => ({ label, on: view === k, href: href({ view: k, ...(span ? { span } : { month: want ?? month }) }) })) }} />;
   if (!month) return <div className="animate-fade-in">{header}<div className="card"><EmptyState title={`No ${VIEWS.find(([k]) => k === view)![1]} bills loaded`} body="Upload them in AOP, under Data." /></div></div>;
   const mon = (m: string) => fmtMonth(m), months = span === "all" ? all : span ? all.slice(-3) : [month];
   const back = months.map((m) => addMonths(m, -months.length)), before = back.every((m) => all.includes(m)) ? back : [];
   const range = (ms: string[]) => (ms.length === 1 ? mon(ms[0]!) : `${mon(ms[0]!)} to ${mon(ms.at(-1)!)}`);
   const ctx: Ctx = { month, months, before, now: range(months), was: range(back), all, sp, mon };
-  const { body, ...bar } = data.b2c ? await b2cView(ctx, data.b2c) : data.b2b ? await b2bView(ctx, data.b2b) : await rvpView(ctx, data.rvp!, view === "marketplace");
+  const { body, ...bar } = data.b2c ? await b2cView(ctx, data.b2c) : data.b2b ? await b2bView(ctx, data.b2b, scope.full) : await rvpView(ctx, data.rvp!, view === "marketplace");
   return (
     <div className="animate-fade-in">
       {header}
@@ -118,9 +124,9 @@ async function b2cView({ month, months, before, now: period, was: prior, all, sp
 /* ---------- B2B dispatch ---------- */
 /** The bill names a dedicated vehicle, PTL or FTL, or nothing more: that is the carrier's standard service, not a missing carrier. */
 const how = (r: LrGroup) => (r.mode === "Not stated" ? "Standard" : r.mode);
-async function b2bView({ month, months, before, now, was: prior, all, sp, mon }: Ctx, every: LrGroup[]): Promise<Shown> {
+async function b2bView({ month, months, before, now, was: prior, all, sp, mon }: Ctx, every: LrGroup[], full: boolean): Promise<Shown> {
   const site: LgSite = sp.site === "South" || sp.site === "North" ? sp.site : "Both";
-  const [lanes, slab] = await Promise.all([zoneLanes(months), oneBoxSlab(months, site)]);
+  const [lanes, slab] = await Promise.all([zoneLanes(months), full ? oneBoxSlab(months, site) : null]);
   const here = every.filter((r) => site === "Both" || r.site === site), dims = [["purpose", "Purpose"], ["how", "Transport"], ["carrier", "Carrier"], ["label", "File label"]] as const;
   const val = (r: LrGroup, k: string) => (k === "how" ? how(r) : k === "carrier" ? r.partner : k === "label" ? r.label : r.purpose === "To review" ? "Other" : r.purpose);
   const picks = Object.fromEntries(dims.map(([k]) => [k, many(sp[k]).filter((x) => every.some((r) => val(r, k) === x))])) as Record<string, string[]>;
@@ -160,8 +166,8 @@ async function b2bView({ month, months, before, now, was: prior, all, sp, mon }:
           <Note>The two sites serve different store regions, so compare them on the cross-zone table above.</Note></More>
         <More title={`One-box LRs, ${now}`} sub={`${pc(cur.one)} of LRs, ${pc(cur.oneF)} of freight. ${scope}`}>
           <div className="px-4 py-3"><LineTrend unit="pct" height={180} picked={mon(month)} lines={lines} data={all.map((m) => ({ label: mon(m), v: Object.fromEntries(lines.map((s) => { const x = calc(inM([m]).filter((r) => r.site === s)).one; return [s, x == null ? null : x * 100]; })) }))} /></div>
-          <Table label="Most common weight" min={680} head={["Carrier", "One-box LRs", "Most common charged weight", "LRs at that weight", "Freight at that weight"]} rows={slab.map((x) => [x.partner, n0(x.oneBox), x.kg == null ? "—" : `${x.kg} kg`, n0(x.lrs), inrFull(x.freight)])} />
-          <Note>Many one-box LRs at one weight can point to a minimum charge. The weight table covers all purposes.</Note></More>
+          {slab && <><Table label="Most common weight" min={680} head={["Carrier", "One-box LRs", "Most common charged weight", "LRs at that weight", "Freight at that weight"]} rows={slab.map((x) => [x.partner, n0(x.oneBox), x.kg == null ? "—" : `${x.kg} kg`, n0(x.lrs), inrFull(x.freight)])} />
+          <Note>Many one-box LRs at one weight can point to a minimum charge. The weight table covers all purposes.</Note></>}</More>
       </Mores></>,
   };
 }

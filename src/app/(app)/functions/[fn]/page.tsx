@@ -94,7 +94,7 @@ export default async function FunctionPage({ params, searchParams }: { params: P
       </nav>
       <OwnerCosts daily={daily} functions={[fn]} q={q} linked={!only} retail={fn === "b2b_retail" ? view : null}
         shopify={fn === "b2c_shopify" ? view : null} premium={premium(cats)} trend={(work) =>
-          <>{freight && fn !== "b2b_retail" && <FreightStrip f={freight} fn={fn} linked={!only} />}
+          <>{freight && fn !== "b2b_retail" && <FreightStrip f={freight} fn={fn} />}
           <section id="trend" aria-label="Trend" className="card mb-3 scroll-mt-28 px-4 py-3">
             <FunctionPanel periodLabel={mode === "day" ? "Day" : "Month"} data={data} heads="People a day" received={RECEIVED[fn]} overlay={OVERLAY[fn] ?? null} overlayOff={fn === "b2b_retail"} freight={freight} costChart={fn !== "b2b_retail"} />
           </section>

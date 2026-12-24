@@ -13,6 +13,11 @@ export function costScope(types: string[]): CostScope {
 }
 export const seesFn = (s: CostScope, fn: FnKey) => s.full || s.fns.includes(fn);
 
+/** The Logistics page's views, by the function whose carrier bills each one shows. An owner opens only their own; Inwards and B2C Marketplace have none. */
+export const LOGISTICS_FN = { b2c: "b2c_shopify", b2b: "b2b_retail", returns: "b2b_returns", marketplace: "b2b_marketplace" } as const satisfies Record<string, FnKey>;
+export type LogisticsView = keyof typeof LOGISTICS_FN;
+export const logisticsViews = (s: CostScope) => (Object.keys(LOGISTICS_FN) as LogisticsView[]).filter((v) => seesFn(s, LOGISTICS_FN[v]));
+
 /** AOP and the company spend on Summary show every function's cost, so a function owner doesn't get them. Admins, PMs and full Cost Control do, as does anyone who owns no function. */
 export const seesAop = (s: CostScope, manage: boolean) => manage || s.full || !s.fns.length;
 
